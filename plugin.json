@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "token-counter-codex",
+  "version": "0.1.14",
+  "description": "Read-only local Codex token overview, including archived conversations, with per-turn detail.",
+  "extensions": {"com.openai": {
+    "requires_local_executor": true,
+    "interface": {
+      "displayName": "Token Counter(Codex)",
+      "shortDescription": "Codex 对话用量总览、归档统计和逐轮明细",
+      "category": "Productivity",
+      "capabilities": ["Read"],
+      "logo": "./assets/usage-icon.png",
+      "composerIcon": "./assets/usage-icon.png"
+    }
+  }}
+}

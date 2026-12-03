@@ -1,0 +1,53 @@
+{
+  "groups": {
+    "theme_surfaces": {
+      "page": ["--base", "theme_page"],
+      "card": ["--surface", "theme_card"],
+      "active_card": ["--tile-surface", "theme_active_card"],
+      "archive_card": ["--archive-surface", "theme_archive_card"],
+      "history": ["--history-surface", "theme_history"],
+      "control": ["--control-surface", "theme_control"],
+      "chip": ["--chip-surface", "theme_chip"]
+    },
+    "theme_content": {
+      "text": ["--ink", "theme_text"],
+      "secondary": ["--muted", "theme_secondary"],
+      "numbers": ["--number-ink", "theme_numbers"],
+      "border": ["--line", "theme_border"],
+      "focus": ["--focus-ink", "theme_focus"]
+    },
+    "theme_hero": {
+      "hero_start": ["--hero-start", "theme_hero_start"],
+      "hero_end": ["--hero-end", "theme_hero_end"],
+      "hero_glow": ["--hero-glow", "theme_hero_glow"],
+      "ring_center": ["--ring-center", "theme_ring_center"],
+      "accent": ["--accent", "theme_accent"],
+      "archive": ["--accent-2", "theme_archive_accent"]
+    },
+    "theme_chart": {
+      "chart_track": ["--share-track", "theme_chart_track"],
+      "chart_text": ["--share-ink", "theme_chart_text"],
+      "meter_track": ["--meter-track", "theme_meter_track", "color-mix(in srgb,var(--accent) 16%,var(--tile-surface))"],
+      "share_1": ["--share-1", "theme_series"],
+      "share_2": ["--share-2", "theme_series"],
+      "share_3": ["--share-3", "theme_series"],
+      "share_4": ["--share-4", "theme_series"],
+      "share_5": ["--share-5", "theme_series"],
+      "share_6": ["--share-6", "theme_series"],
+      "share_7": ["--share-7", "theme_series"],
+      "share_8": ["--share-8", "theme_series"]
+    }
+  },
+  "presets": {
+    "current": {"colors": {}},
+    "sakura": {"scheme": "light", "colors": {
+      "page": "#fff2fa", "card": "#f9dfee", "active_card": "#fae2ef", "archive_card": "#f0e6f7", "control": "#fcecf5", "chip": "#ffedf8", "text": "#3b2036", "secondary": "#68425d", "numbers": "#391632", "border": "#d7a8c5", "focus": "#9a367e", "hero_start": "#f9c8e1", "hero_end": "#f7dff2", "hero_glow": "#dbc3ee", "ring_center": "#fae6f4", "accent": "#b64b92", "archive": "#895fb7", "chart_track": "#e8c4db", "share_1": "#ed9fcb", "share_2": "#c7a7ee", "share_3": "#ffc0aa", "share_4": "#97cce9"
+    }},
+    "midnight": {"scheme": "dark", "colors": {
+      "page": "#111933", "card": "#202c51", "active_card": "#20325a", "archive_card": "#192341", "control": "#26375e", "chip": "#16223e", "text": "#f1f3ff", "secondary": "#bdc8e5", "numbers": "#f7f9ff", "border": "#4e6394", "focus": "#8fe5ff", "hero_start": "#303a72", "hero_end": "#213054", "hero_glow": "#594f88", "ring_center": "#25335c", "accent": "#96c3ff", "archive": "#c8aaff", "chart_track": "#1b284b", "share_1": "#a3c8ff", "share_2": "#c4a9ff", "share_3": "#95e1ed", "share_4": "#ffb8d2"
+    }},
+    "forest": {"scheme": "dark", "colors": {
+      "page": "#10241f", "card": "#203b32", "active_card": "#264538", "archive_card": "#19362e", "control": "#2a493d", "chip": "#19332b", "text": "#effaf1", "secondary": "#bbd2bf", "numbers": "#f1fff3", "border": "#507662", "focus": "#a6f1c2", "hero_start": "#315941", "hero_end": "#254238", "hero_glow": "#477364", "ring_center": "#2b5141", "accent": "#a3e7b3", "archive": "#c7dca0", "chart_track": "#17352a", "share_1": "#a5dfbc", "share_2": "#d1df98", "share_3": "#f2c186", "share_4": "#95d6d9"
+    }}
+  }
+}
