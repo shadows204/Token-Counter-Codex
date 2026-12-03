@@ -67,6 +67,10 @@ Token Counter 是一个面向 macOS 上 Codex 桌面端的本地用量插件。�
 
 运行 `/usr/bin/python3 -B -m unittest -v` 可检查统计、配置保存和本机预览接口。可从 Codex 的 **Plugins** 页面卸载插件。
 
+## 特别鸣谢
+
+@[CriteL](https://github.com/CriteL), 提供创意基础.
+
 ## AI 声明与许可证
 
 本插件由 AI（OpenAI Codex）完成。源码按 [MIT 许可证](LICENSE) 发布，允许在保留版权声明和许可证的前提下修改、使用和二次分发。
