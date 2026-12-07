@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -31,6 +32,62 @@ FIXTURE = [META, START, snap(200,20,50,7), snap(800,40,500,13), snap(800,40,500,
 
 
 class CounterTest(unittest.TestCase):
+    def test_daily_activity_uses_snapshot_deltas_and_archive_deduplication(self):
+        def at(day, count):
+            item = json.loads(snap(count, 0))
+            item["timestamp"] = f"2026-12-{day:02}T01:00:00+01:00"
+            return json.dumps(item) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            records = META + at(5, 100) + at(6, 125) + at(6, 125) + at(13, 190) + at(13, 300).rstrip()
+            for folder in ("sessions", "archived_sessions"):
+                directory = home / folder
+                directory.mkdir()
+                rollout = directory / f"rollout-{SID}.jsonl"
+                rollout.write_text(records)
+            # The copied archived entry wins without crediting the active copy again.
+            st = rollout.stat()
+            os.utime(rollout, ns=(st.st_atime_ns, st.st_mtime_ns + 1))
+            today = date(2026, 12, 6) + timedelta(weeks=51, days=2)
+            first = server.get_overview(home, today=today)
+            self.assertEqual(first["archived"]["tokens"], 190)
+            self.assertEqual(len(first["activity"]), 51 * 7 + 3)
+            self.assertEqual(first["activity"][0], {"date": "2026-12-06", "tokens": 25,
+                                                   "models": [{"model": None, "tokens": 25}]})
+            self.assertEqual(first["activity"][1], {"date": "2026-12-07", "tokens": 0, "models": []})
+            self.assertEqual(first["activity"][7]["tokens"], 65)
+            next_week = server.get_overview(home, today=today + timedelta(weeks=1))
+            self.assertEqual(next_week["activity"][0], first["activity"][7])
+
+    def test_daily_model_activity_across_window_and_ambiguous_turns(self):
+        def snapshot(count, day, turn=None):
+            item = json.loads(snap(count, 0))
+            item["timestamp"] = f"2026-12-{day:02}T23:00:00Z"
+            if turn:
+                item["payload"]["turn_id"] = turn
+            return json.dumps(item) + "\n"
+
+        def context(turn, model):
+            return json.dumps({"type": "turn_context", "payload": {"turn_id": turn, "model": model}}) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            root = home / "sessions"
+            root.mkdir()
+            (root / f"rollout-{SID}.jsonl").write_text("".join([
+                META, START, context("a", "model-a"), snapshot(10, 5), snapshot(20, 6), END,
+                rec("task_started", turn_id="b"), context("b", "model-b"),
+                snapshot(40, 6), snapshot(40, 6), snapshot(50, 6, "unknown"),
+                rec("task_complete", turn_id="b"),
+                rec("task_started", turn_id="c"), context("c", "model-a"), context("c", "model-b"), snapshot(60, 6),
+            ]))
+            today = date(2026, 12, 6) + timedelta(weeks=51)
+            day = server.get_overview(home, today=today)["activity"][0]
+            self.assertEqual(day["tokens"], 50)
+            self.assertEqual({item["model"]: item["tokens"] for item in day["models"]},
+                             {"model-a": 10, "model-b": 20, None: 20})
+
     def test_multi_call_without_double_count(self):
         got=server.parse(FIXTURE)
         self.assertEqual(got["turn"]["usage"],dict(zip(server.KEYS,(600,500,50,24,650))))
@@ -165,6 +222,8 @@ class CounterTest(unittest.TestCase):
                     panel = server.dispatch("resources/read", {"uri": uri}, home)["contents"][0]["text"]
                     self.assertIn(f'data-locale="{code}"', panel)
                     self.assertIn(server.message("shares", code), panel)
+                for _, label_key, *_ in server.THEMES["groups"]["activity"].values():
+                    self.assertTrue(server.message(label_key, code))
                 for args in ({"mode": "overview"}, {"thread": "invalid"}):
                     result = server.dispatch("tools/call", {"name": "read_token_counter", "arguments": args}, home)
                     data = result["_meta"]["tokenCounter"]
@@ -187,9 +246,12 @@ class CounterTest(unittest.TestCase):
             self.assertEqual(settings["schema"]["properties"]["frosted"]["type"], "boolean")
             self.assertEqual(settings["values"]["preset"], "当前紫红（默认）")
             params = {"name": "set_token_theme", "arguments": {"preset": "custom", "base": "midnight",
-                       "colors": {"page": "#123ABC", "archive_card": "#394261", "share_8": "#aabbcc"}, "frosted": True}}
+                       "colors": {"page": "#123ABC", "archive_card": "#394261", "share_8": "#aabbcc",
+                                  "activity_model_1": "#006655", "activity_heat_2": "#eba712",
+                                  "activity_grid": "#0099CC"}, "frosted": True}}
             response = server.dispatch("tools/call", params, home)["_meta"]["tokenCounter"]["theme"]
             self.assertEqual(response["colors"]["page"], "#123abc")
+            self.assertEqual(response["colors"]["activity_grid"], "#0099cc")
             self.assertTrue(response["frosted"])
             server.dispatch("tools/call", {"name": "settings.update", "arguments": {"set": {"preset": "樱雾"}}}, home)
             server.dispatch("tools/call", {"name": "settings.update", "arguments": {"set": {"frosted": False}}}, home)
@@ -198,6 +260,9 @@ class CounterTest(unittest.TestCase):
             server.dispatch("tools/call", {"name": "settings.update", "arguments": {"set": {"preset": "自定义"}}}, home)
             applied = server.dispatch("tools/call", {"name": "read_token_counter", "arguments": {"mode": "theme"}}, home)
             self.assertEqual(applied["_meta"]["tokenCounter"]["theme"], {**response, "frosted": False})
+            del params["arguments"]["colors"]["activity_model_1"]
+            server.dispatch("tools/call", params, home)
+            self.assertNotIn("activity_model_1", server.load_theme(home)["colors"])
             params["arguments"]["colors"]["page"] = "url(https://example.org)"
             with self.assertRaises(ValueError):
                 server.dispatch("tools/call", params, home)

@@ -9,7 +9,7 @@ import sqlite3
 import sys
 import tempfile
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fcntl import LOCK_EX, flock
 from pathlib import Path
 
@@ -20,7 +20,8 @@ ZERO = dict.fromkeys(KEYS, 0)
 UI = "ui://token-counter-codex/panel.html"
 OVERVIEW = "ui://token-counter-codex/overview.html"
 THEME_EDITOR = "ui://token-counter-codex/theme.html"
-VERSION = "0.1.14"
+VERSION = "0.1.20"
+ACTIVITY_WEEKS = 52
 PREFERENCES = "token-counter-settings.json"
 THEME_PREFERENCES = "token-counter-theme.json"
 LOCALES = json.loads((HERE / "locales.json").read_text(encoding="utf-8"))
@@ -43,6 +44,8 @@ ICONS = [{"src": "data:image/png;base64," + base64.b64encode((HERE / "assets/usa
           "mimeType": "image/png", "sizes": ["64x64"]}]
 STARTS = {"task_started", "turn_started"}
 ENDS = {"task_complete", "task_completed", "turn_complete", "turn_completed", "turn_aborted"}
+ACTIVITY_EVENTS = re.compile(rb'"(?:token_count|turn_context|' +
+                             "|".join(sorted(STARTS | ENDS)).encode("ascii") + rb')"')
 CACHE = collections.OrderedDict()
 SUMMARY_CACHE = {}
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}")
@@ -75,6 +78,12 @@ def token_snapshot(obj):
     return usage(info.get("total_token_usage")) if isinstance(info, dict) else None
 
 
+def model_context(data, contexts):
+    turn_id, model = data.get("turn_id"), data.get("model")
+    if isinstance(turn_id, str) and isinstance(model, str) and MODEL.fullmatch(model):
+        contexts[turn_id].add(model)
+
+
 def parse(lines):
     total, active, unassigned, saw_meta = None, None, False, False
     history, contexts = [], collections.defaultdict(set)
@@ -101,9 +110,7 @@ def parse(lines):
         if not isinstance(data, dict):
             continue
         if record_type == "turn_context":
-            turn_id, model = data.get("turn_id"), data.get("model")
-            if isinstance(turn_id, str) and isinstance(model, str) and MODEL.fullmatch(model):
-                contexts[turn_id].add(model)
+            model_context(data, contexts)
         if record_type != "event_msg":
             continue
         kind = data.get("type")
@@ -244,35 +251,109 @@ def complete_lines_from_end(stream):
         yield tail
 
 
-def rollout_summary(path):
+def activity_record_date(obj):
+    value = obj.get("timestamp")
+    if isinstance(value, str):
+        try:
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if when.tzinfo is not None:
+                return when.astimezone(timezone.utc).date()
+        except (ValueError, OverflowError, OSError):
+            pass
+    return None
+
+
+def rollout_summary(path, first_day):
     with path.open("rb") as stream:
         st = os.fstat(stream.fileno())
-        stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
+        stamp = (st.st_ino, st.st_mtime_ns, st.st_size, first_day)
         cached = SUMMARY_CACHE.get(path)
         if cached and cached[0] == stamp:
             return cached[1:]
+        has_meta = False
         try:
             first = json.loads(stream.readline())
-            source = first.get("payload", {}).get("source") if first.get("type") == "session_meta" else None
+            has_meta = first.get("type") == "session_meta"
+            source = first.get("payload", {}).get("source") if has_meta else None
         except (ValueError, UnicodeError, AttributeError):
             source = None
         subagent = is_subagent(source)
-        total = None
+        total, baseline = None, None
+        activity = collections.defaultdict(collections.Counter)
+        timeline = []
+        contexts = collections.defaultdict(set)
         if not subagent:
             for line in complete_lines_from_end(stream):
-                if b'"token_count"' not in line:
+                if not ACTIVITY_EVENTS.search(line):
                     continue
                 try:
-                    total = token_snapshot(json.loads(line))
+                    obj = json.loads(line)
                 except (ValueError, UnicodeError):
                     continue
-                if total is not None:
-                    break
-        SUMMARY_CACHE[path] = (stamp, subagent, total)
-        return subagent, total
+                data = obj.get("payload") if isinstance(obj, dict) else None
+                if not isinstance(data, dict):
+                    continue
+                if obj.get("type") == "turn_context":
+                    model_context(data, contexts)
+                    continue
+                if obj.get("type") != "event_msg":
+                    continue
+                kind = data.get("type")
+                if not isinstance(kind, str):
+                    continue
+                turn_id = data.get("turn_id")
+                turn_id = turn_id if isinstance(turn_id, str) else None
+                if kind in STARTS:
+                    timeline.append(("start", turn_id))
+                    continue
+                if kind in ENDS:
+                    if baseline is not None:
+                        # Keep context from the turn that crossed the window boundary.
+                        break
+                    timeline.append(("end", turn_id))
+                    continue
+                if kind != "token_count" or baseline is not None:
+                    continue
+                snapshot = token_snapshot(obj)
+                if snapshot is None:
+                    continue
+                if total is None:
+                    total = snapshot
+                day = activity_record_date(obj)
+                tokens = snapshot["total_tokens"]
+                if day is not None and day < first_day:
+                    baseline = tokens
+                    if not timeline:
+                        break
+                    continue
+                timeline.append(("usage", (day, tokens, turn_id)))
+        if baseline is None and has_meta:
+            baseline = 0
+        active_turn = None
+        for kind, value in reversed(timeline):
+            if kind == "start":
+                active_turn = value
+                continue
+            if kind == "end":
+                if value is None or value == active_turn:
+                    active_turn = None
+                continue
+            day, tokens, turn_id = value
+            # An undated sample can advance the baseline, but cannot credit a day.
+            if day is not None and baseline is not None and tokens > baseline:
+                models = contexts.get(turn_id or active_turn, ())
+                model = next(iter(models)) if len(models) == 1 else None
+                activity[day][model] += tokens - baseline
+            baseline = tokens if baseline is None else max(baseline, tokens)
+        SUMMARY_CACHE[path] = (stamp, subagent, total, activity)
+        return subagent, total, activity
 
 
-def get_overview(home):
+def get_overview(home, today=None):
+    today = today or datetime.now(timezone.utc).date()
+    week_start = today - timedelta(days=(today.weekday() + 1) % 7)
+    first_day = week_start - timedelta(weeks=ACTIVITY_WEEKS - 1)
+    daily = collections.defaultdict(collections.Counter)
     index = read_thread_index(home)
     logs = {sid: (path, status, updated) for sid, path, status, updated in catalog(home)}
     for path in SUMMARY_CACHE.keys() - {item[0] for item in logs.values()}:
@@ -286,9 +367,11 @@ def get_overview(home):
         if sid in logs:
             path, status, modified = logs[sid]
             try:
-                subagent, total = rollout_summary(path)
+                subagent, total, activity = rollout_summary(path, first_day)
                 if subagent:
                     continue
+                for day, breakdown in activity.items():
+                    daily[day].update(breakdown)
             except OSError:
                 pass
             if archived is None:
@@ -311,7 +394,11 @@ def get_overview(home):
 
     active, archived = (group_summary(groups[key]) for key in ("active", "archived"))
     known = [group["tokens"] for group in (active, archived) if group["tokens"] is not None and group["sessions"]]
+    days = [first_day + timedelta(days=offset) for offset in range((today - first_day).days + 1)]
     return {"active": active, "archived": archived,
+            "activity": [{"date": day.isoformat(), "tokens": sum(daily[day].values()),
+                          "models": [{"model": model, "tokens": tokens} for model, tokens in daily[day].most_common()]}
+                         for day in days],
             "tokens": sum(known) if known else (None if groups["active"] or groups["archived"] else 0)}
 
 

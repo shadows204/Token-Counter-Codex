@@ -12,7 +12,7 @@
 h1,h2,p{margin:0}h1{font-size:22px;line-height:1.15;font-weight:740;letter-spacing:-.025em}h2{font-size:14px;font-weight:690}button,input,select{font:inherit;color:inherit;border:1px solid var(--line);background:var(--surface);border-radius:10px}button{cursor:pointer}button:hover,summary:hover{background-color:color-mix(in srgb,var(--surface) 81%,var(--accent))}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{opacity:.55;cursor:wait}
 .actions{display:flex;gap:7px}.icon{display:grid;place-items:center;height:34px;width:34px;padding:0;font-size:19px;line-height:1}.icon[aria-expanded=true]{border-color:var(--accent)}
 #binding{display:grid;gap:8px;margin-bottom:12px}.input-row{display:flex;gap:7px}.input-row input,.input-row select{width:100%;min-width:0;padding:7px 9px}.input-row button{padding:6px 11px;white-space:nowrap}#status,#preview-notice{color:var(--muted);margin-bottom:12px}
-.cards{display:grid;gap:10px}.card,.history-list{border:1px solid var(--line);border-radius:17px;overflow:hidden;background:var(--surface)}.card{padding:14px 15px;background:linear-gradient(145deg,color-mix(in srgb,var(--surface) 90%,var(--accent)),var(--surface) 73%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ink) 7%,transparent)}
+.cards{display:grid;gap:10px}.card,.history-list{border:1px solid var(--line);border-radius:17px;overflow:hidden;background:var(--surface)}.card{padding:14px 15px;background:linear-gradient(145deg,color-mix(in srgb,var(--card-surface,var(--surface)) 90%,var(--accent)),var(--card-surface,var(--surface)) 73%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ink) 7%,transparent)}
 .hero{display:flex;align-items:baseline;gap:7px;flex-wrap:wrap;margin:5px 0 12px}.numeric{font-variant-numeric:tabular-nums;letter-spacing:-.025em}.hero strong{font-weight:740;line-height:1.02;font-size:clamp(29px,8vw,46px);overflow-wrap:anywhere}.unit{color:var(--muted);font-size:12px;font-weight:620}
 .quad{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 15px;margin:0}.quad div{min-width:0}.quad dt{color:var(--muted);font-size:12px}.quad dd{font-variant-numeric:tabular-nums;font-size:16px;line-height:1.25;font-weight:680;margin:0;overflow-wrap:anywhere}
 .models{margin-top:13px}.meter{display:flex;overflow:hidden;border-radius:9px;height:5px;margin-bottom:8px;gap:2px}.segment,.dot{background:var(--swatch)}.model-line{display:flex;align-items:center;gap:7px;line-height:1.3;padding-block:2px}.dot{width:7px;height:7px;border-radius:50%;flex:none}.model-name{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.model-usage{margin-inline-start:auto;white-space:nowrap;font-size:12px;font-weight:660}
@@ -45,6 +45,53 @@ h1,h2,p{margin:0}h1{font-size:22px;line-height:1.15;font-weight:740;letter-spaci
 .share-strip .share-segment:focus-visible{outline:2px solid #261629;outline-offset:-3px}
 .share-strip .share-segment:last-child:not([aria-pressed=true]){box-shadow:none}
 .overview-tools{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:22px}
+.activity-card{--card-surface:var(--activity-surface,var(--surface));margin-top:16px;padding:clamp(14px,3vw,28px);border-radius:24px}
+.activity-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.activity-head h2{font-size:clamp(16px,2.5vw,20px)}
+.activity-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.activity-ranges{display:flex;gap:4px;padding:3px;border-radius:12px;background:var(--chip-surface)}
+.activity-ranges button{border:1px solid transparent;background:transparent;padding:4px 10px}
+.activity-ranges button[aria-pressed=true]{border-color:var(--line);background:color-mix(in srgb,var(--accent) 16%,var(--surface));font-weight:680}
+.activity-scroll{overflow:auto;padding:4px;margin:14px -4px 0;scrollbar-width:thin}
+.activity-calendar{min-width:618px;max-width:988px}
+.activity-grid,.activity-months{display:grid;grid-template-columns:repeat(52,minmax(0,1fr));gap:3px}
+.activity-week{display:grid;grid-template-rows:repeat(7,auto);gap:3px;align-content:start;min-width:0}
+button.activity-week{border:0;padding:0;background:transparent;border-radius:4px}
+.activity-cell{display:block;aspect-ratio:1;width:100%;min-width:0;padding:0;border:0;border-radius:3px;background:var(--activity-fill)}
+button.activity-cell:hover{background:var(--activity-fill)}
+:root{--activity-heat-0:color-mix(in srgb,var(--ink) 7%,var(--chip-surface));--activity-heat-1:color-mix(in srgb,var(--accent) 26%,var(--chip-surface));--activity-heat-2:color-mix(in srgb,var(--accent) 46%,var(--chip-surface));--activity-heat-3:color-mix(in srgb,var(--accent) 68%,var(--chip-surface));--activity-heat-4:var(--accent)}
+.activity-cell{--activity-fill:var(--activity-heat-0)}
+.activity-cell[data-level="1"]{--activity-fill:var(--activity-heat-1)}
+.activity-cell[data-level="2"]{--activity-fill:var(--activity-heat-2)}
+.activity-cell[data-level="3"]{--activity-fill:var(--activity-heat-3)}
+.activity-cell[data-level="4"]{--activity-fill:var(--activity-heat-4)}
+button.activity-cell:is(:hover,[aria-pressed=true]),button.activity-week:is(:hover,[aria-pressed=true]),.theme-activity-sample .activity-cell[data-picked]{box-shadow:0 0 0 1px var(--activity-selection,var(--ink))}
+.activity-card :is(.activity-bar,.activity-week,.activity-cell):focus-visible{outline-color:var(--activity-selection,var(--focus-ink))}
+.activity-months{color:var(--muted);font-size:11px;margin-top:7px;white-space:nowrap}
+.activity-readout{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:10px;color:var(--activity-label,var(--muted));font-size:12px}
+.activity-readout strong{color:var(--ink)}
+.activity-bar-view{--plot-height:clamp(150px,23vw,225px);margin-top:18px;padding-top:8px;display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px}
+.activity-axis{height:var(--plot-height);display:flex;flex-direction:column;justify-content:space-between;text-align:end;color:var(--activity-label,var(--muted));font-size:11px}
+.activity-axis span{height:0;line-height:0}
+.activity-bar-scroll{overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}
+.activity-bar-plot,.activity-bar-dates{display:grid;grid-template-columns:repeat(var(--bar-count),minmax(0,1fr));column-gap:3px;min-width:calc(var(--bar-count) * var(--bar-width))}
+.activity-bar-plot{height:var(--plot-height);background:linear-gradient(var(--activity-grid-line,var(--line)) 1px,transparent 1px) 0 0/100% 25%;border-bottom:1px solid var(--activity-grid-line,var(--line))}
+button.activity-bar{position:relative;display:flex;align-items:flex-end;justify-content:center;min-width:0;padding:0 1px;border:0;border-radius:4px 4px 0 0;background:transparent}
+button.activity-bar:is(:hover,[aria-pressed=true]),.theme-activity-sample .activity-bar[data-picked]{background:color-mix(in srgb,var(--activity-selection,var(--accent)) 13%,transparent)}
+button.activity-bar:focus-visible{outline-offset:-2px;z-index:1}
+.activity-stack{width:100%;max-width:25px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden}
+.activity-stack .segment{min-height:0}
+.activity-bar-dates{min-height:21px;padding-top:5px;color:var(--activity-label,var(--muted));font-size:11px;white-space:nowrap}
+.activity-bar-dates span{min-width:0}
+.activity-bar-dates span:last-child{justify-self:end}
+.activity-models,.activity-legend{display:flex;gap:4px 12px;flex-wrap:wrap;list-style:none;margin:6px 0 0;padding:0;font-size:12px;color:var(--muted)}
+.activity-models li,.activity-legend li{display:flex;gap:6px;align-items:center;max-width:100%;overflow-wrap:anywhere}
+.activity-models strong{color:var(--ink)}
+.activity-legend{gap:5px 10px;margin-top:12px}
+.activity-legend button{display:flex;align-items:center;gap:6px;min-width:0;padding:3px 8px;border-color:var(--line);background:var(--chip-surface);border-radius:999px;text-align:start;overflow-wrap:anywhere}
+.activity-legend button[aria-pressed=false]{border-color:color-mix(in srgb,var(--line) 45%,transparent);background:transparent}
+.activity-legend button[aria-pressed=false] span{opacity:.52}
+.activity-legend button:hover{border-color:var(--activity-selection,var(--focus-ink))}
 .overview-tools input,.overview-tools select{padding:7px 10px;min-width:0}.overview-tools input{max-width:240px;flex:1 1 108px}
 .overview-group{margin-top:22px;--group:var(--accent)}.overview-group.archive{--group:var(--accent-2)}
 .overview-group-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:10px}
@@ -81,7 +128,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 [data-frosted=true] body{background:radial-gradient(ellipse at 15% 8%,color-mix(in srgb,var(--accent) 24%,transparent),transparent 52%),radial-gradient(ellipse at 85% 62%,color-mix(in srgb,var(--accent-2) 23%,transparent),transparent 55%),var(--base);background-attachment:fixed}
 [data-frosted=true] :is(.card,.history-list,.overview-hero,.usage-tile){backdrop-filter:blur(15px) saturate(123%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ink) 17%,transparent)}
 [data-frosted=true] .overview-hero{background:radial-gradient(ellipse at 100% 4%,color-mix(in srgb,var(--hero-glow) 61%,transparent),transparent 68%),linear-gradient(135deg,color-mix(in srgb,var(--hero-start) 60%,transparent),color-mix(in srgb,var(--hero-end) 56%,transparent) 66%)}
-[data-frosted=true] .card{background:linear-gradient(145deg,color-mix(in srgb,var(--surface) 62%,transparent),color-mix(in srgb,var(--surface) 41%,transparent) 73%)}
+[data-frosted=true] .card{background:linear-gradient(145deg,color-mix(in srgb,var(--card-surface,var(--surface)) 62%,transparent),color-mix(in srgb,var(--card-surface,var(--surface)) 41%,transparent) 73%)}
 [data-frosted=true] .history-list{background:color-mix(in srgb,var(--history-surface) 60%,transparent)}
 [data-frosted=true] .usage-tile{background:linear-gradient(145deg,color-mix(in srgb,var(--tile) 11%,transparent),color-mix(in srgb,var(--tile-surface) 60%,transparent) 78%)}
 [data-frosted=true] .archive .usage-tile{background:linear-gradient(145deg,color-mix(in srgb,var(--tile) 10%,transparent),color-mix(in srgb,var(--archive-surface) 66%,transparent) 92%)}
@@ -94,6 +141,13 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 .theme-sample-cards :is(.usage-tile,.card){padding:7px 9px;border-radius:10px;font-size:11px;overflow-wrap:anywhere}
 .theme-sample-cards .usage-tile{--tile:var(--share-1)}.theme-sample-cards .archive .usage-tile{--tile:var(--share-2)}
 .theme-sample-cards .history-list{font-size:10px;margin-top:3px;padding:2px 5px;border-radius:5px;color:var(--muted)}
+.theme-activity-sample{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;gap:14px;margin:6px 10px 10px;padding:12px;border-radius:12px}
+.theme-activity-heat{display:grid;grid-template-columns:repeat(5,10px);gap:3px;margin-bottom:8px}
+.theme-activity-sample .activity-bar-view{--plot-height:46px;--bar-count:8;--bar-width:0px;margin:0;column-gap:5px}
+.theme-activity-sample .activity-bar{display:flex;align-items:end;justify-content:center}
+.theme-activity-sample .activity-bar-plot{background-size:100% 50%}
+.theme-activity-sample .activity-stack{max-width:15px}
+.theme-activity-sample .activity-bar-dates{min-height:0;font-size:10px;display:flex;justify-content:space-between}
 .theme-toolbar,.theme-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .theme-toolbar{margin-bottom:12px}.theme-toolbar label{display:flex;align-items:center;gap:8px;font-weight:620}.theme-toolbar select{padding:5px 8px;min-width:0}
 .theme-groups{display:grid;gap:8px}.theme-group{border:1px solid var(--line);border-radius:12px;background:var(--control-surface);overflow:hidden}
@@ -146,6 +200,40 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
         </div>
         <div class="share-strip" id="share-strip" role="group" aria-labelledby="share-title"></div>
       </div>
+    </section>
+    <section class="card activity-card" id="activity-card" aria-labelledby="activity-title" hidden>
+      <div class="activity-head">
+        <div class="activity-heading">
+          <h2 id="activity-title" data-text="activity">用量活动</h2>
+          <div class="activity-ranges" role="group" data-label="activity_chart">
+            <button type="button" data-activity-view="heatmap" data-text="activity_heatmap" aria-pressed="true">热图</button>
+            <button type="button" data-activity-view="bars" data-text="activity_bars" aria-pressed="false">柱状图</button>
+          </div>
+        </div>
+        <div class="activity-ranges" role="group" aria-labelledby="activity-title">
+          <button type="button" data-activity-mode="daily" data-text="activity_daily" aria-pressed="true">每日</button>
+          <button type="button" data-activity-mode="weekly" data-text="activity_weekly" aria-pressed="false">每周</button>
+          <button type="button" data-activity-mode="cumulative" data-text="activity_cumulative" aria-pressed="false">累计</button>
+        </div>
+      </div>
+      <div class="activity-scroll" id="activity-scroll">
+        <div class="activity-calendar">
+          <div class="activity-grid" id="activity-grid" role="group" aria-labelledby="activity-title"></div>
+          <div class="activity-months" id="activity-months" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="activity-bar-view" id="activity-bar-view" hidden>
+        <div class="activity-axis" id="activity-axis" aria-hidden="true"></div>
+        <div class="activity-bar-scroll" id="activity-bar-scroll">
+          <div class="activity-bar-plot" id="activity-bar-plot" role="group" aria-labelledby="activity-title"></div>
+          <div class="activity-bar-dates" id="activity-bar-dates" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="activity-readout" aria-live="polite" aria-atomic="true">
+        <span id="activity-date"></span><strong class="numeric" id="activity-amount"></strong>
+        <ul class="activity-models" id="activity-models" hidden></ul>
+      </div>
+      <ul class="activity-legend" id="activity-legend" data-label="activity_models" hidden></ul>
     </section>
     <div class="overview-tools">
       <input id="overview-search" type="search" data-label="search" data-placeholder="search" autocomplete="off">
@@ -210,6 +298,9 @@ let locale='', languageIndex=0, timeFormat, overviewDate, numberFormat, percentF
 let seq=0, target='', timer, loading=false, catalogLoaded=false, historyKey='', sessionColors=new Map();
 let ready=false, overviewLoading=false, overviewData=null;
 let overviewColors=new Map(), shareSelection='';
+let activityMode='daily', activityView='heatmap', activitySelection='', activityRevealed=false, barScrollMode='';
+const activityColors=new Map();
+const mutedActivityModels=new Set();
 const sharePalette=Array.from({length:8},(_,index)=>`var(--share-${index+1})`);
 const t = key => localePack.messages[key][languageIndex];
 const percentText = fraction => fraction>0 && fraction<0.001 ? '<'+percentFormat.format(0.001) : percentFormat.format(fraction);
@@ -369,7 +460,7 @@ function initThemeEditor() {
 
   function addColor(list,field) {
     const {key,label}=field;
-    const labelText=t(label).replace('{number}',key.split('_')[1]||'');
+    const labelText=t(label).replace('{number}',key.split('_').at(-1)||'');
     const row=add(list,'div','','theme-row');
     const inputId=`theme-color-${key}`;
     add(row,'label',labelText).htmlFor=inputId;
@@ -402,6 +493,7 @@ function initThemeEditor() {
     section.open=group==='theme_surfaces';
     const heading=add(section,'summary',t(group));
     add(heading,'span','','caret').setAttribute('aria-hidden','true');
+    if(group==='activity') drawActivityThemeSample(section);
     for(const field of themeFields.filter(item=>item.group===group)) addColor(section,field);
   }
 
@@ -562,6 +654,263 @@ function drawOverviewGroups() {
     if(!rows.length) add(grid,'p',t(query?'no_match':'no_usage'),'overview-empty');
   }
 }
+function activityBreakdown(row) {
+  return row.models || (row.tokens>0?[{model:null,tokens:row.tokens}]:[]);
+}
+function activityModelColor(index) {
+  if(index===null) return 'var(--activity-model-unknown,var(--muted))';
+  if(index<sharePalette.length) return `var(--activity-model-${index+1},${sharePalette[index]})`;
+  return `oklch(from var(--accent) l c calc(h + ${(index*137.508)%360}))`;
+}
+function activitySwatch(element, model) {
+  element.style.setProperty('--swatch',activityModelColor(model===null?null:activityColors.get(model)));
+}
+function drawActivityThemeSample(section) {
+  const sample=add(section,'div','','card activity-card theme-activity-sample');
+  sample.setAttribute('aria-hidden','true');
+  const heat=add(sample,'div','','theme-activity-heat');
+  for(const level of [0,1,0,3,2,0,2,1,4,3,1,0,2,3,4]) {
+    const cell=add(heat,'span','','activity-cell');
+    cell.dataset.level=level;
+    if(level===4) cell.dataset.picked='';
+  }
+  const chart=add(sample,'div','','activity-bar-view');
+  const axis=add(chart,'div','','activity-axis');
+  for(const tick of [80,40,0]) add(axis,'span',num(tick));
+  const chartBody=add(chart,'div');
+  const plot=add(chartBody,'div','','activity-bar-plot');
+  for(let index=0;index<sharePalette.length;index++) {
+    const bar=add(plot,'div','','activity-bar');
+    const stack=add(bar,'div','','activity-stack');
+    stack.style.height=`${35+((index*19)%65)}%`;
+    const segment=add(stack,'span','','segment');
+    segment.style.setProperty('--swatch',activityModelColor(index));
+    segment.style.flex='2';
+    if(index===3) {
+      bar.dataset.picked='';
+      const unknown=add(stack,'span','','segment');
+      unknown.style.setProperty('--swatch',activityModelColor(null));
+      unknown.style.flex='1';
+    }
+  }
+  const dates=add(chartBody,'div','','activity-bar-dates');
+  const format=new Intl.DateTimeFormat(locale,{month:'short',day:'numeric',timeZone:'UTC'});
+  for(const day of [1,8]) add(dates,'span',format.format(new Date(Date.UTC(2026,0,day))));
+}
+function drawActivityModelTotals(list, models) {
+  list.replaceChildren();
+  for(const {model,tokens} of models) {
+    const item=add(list,'li');
+    activitySwatch(add(item,'span','','dot'),model);
+    add(item,'span',model||t('not_attributed'));
+    add(item,'strong',num(tokens),'numeric');
+  }
+  list.hidden=!models.length;
+}
+function drawActivityLegend(models,onChange) {
+  const list=$('activity-legend');
+  list.replaceChildren();
+  for(const {model} of models) {
+    const button=add(add(list,'li'),'button');
+    button.type='button';
+    button.setAttribute('aria-controls','activity-bar-plot activity-models');
+    button.setAttribute('aria-pressed',String(!mutedActivityModels.has(model)));
+    const dot=add(button,'span','','dot');
+    dot.setAttribute('aria-hidden','true');
+    activitySwatch(dot,model);
+    add(button,'span',model||t('not_attributed'));
+    if(model!==null && activityColors.get(model)<sharePalette.length) {
+      button.title=t('theme_activity_model').replace('{number}',num(activityColors.get(model)+1));
+    }
+    button.addEventListener('click',()=>{
+      if(!mutedActivityModels.delete(model)) mutedActivityModels.add(model);
+      button.setAttribute('aria-pressed',String(!mutedActivityModels.has(model)));
+      onChange();
+    });
+  }
+  list.hidden=!models.length;
+}
+function drawActivityStacks(items) {
+  const axis=$('activity-axis');
+  const max=Math.max(...items.map(item=>item.visibleTokens));
+  const target=Math.max(1,max/4);
+  const magnitude=10**Math.floor(Math.log10(target));
+  const ticks=[1,2,2.5,5,10];
+  const step=ticks.find(value=>value*magnitude>=target)*magnitude;
+  const ceiling=4*step;
+  const compact=new Intl.NumberFormat(locale,{notation:'compact',maximumFractionDigits:1});
+  axis.replaceChildren();
+  for(let tick=4;tick>=0;tick--) add(axis,'span',compact.format(step*tick),'numeric');
+  for(const {button,visibleTokens,visibleModels} of items) {
+    button.replaceChildren();
+    if(!visibleTokens) continue;
+    const stack=add(button,'span','','activity-stack');
+    stack.style.height=`${100*visibleTokens/ceiling}%`;
+    stack.setAttribute('aria-hidden','true');
+    const breakdown=visibleModels.slice().sort((a,b)=>activityColors.get(a.model)-activityColors.get(b.model));
+    for(const {model,tokens} of breakdown) {
+      const segment=add(stack,'span','','segment');
+      activitySwatch(segment,model);
+      segment.style.flex=`${tokens} 0 0px`;
+    }
+  }
+}
+function drawActivityBars(rows, bind, period, daily) {
+  const plot=$('activity-bar-plot');
+  const dates=$('activity-bar-dates');
+  const scroll=$('activity-bar-scroll');
+  scroll.style.setProperty('--bar-count',String(rows.length));
+  scroll.style.setProperty('--bar-width',daily?'18px':'15px');
+  dates.replaceChildren();
+  const shortDate=new Intl.DateTimeFormat(locale,{month:'short',day:'numeric',timeZone:'UTC'});
+  const labelEvery=daily?10:8;
+  rows.forEach((row,index)=>{
+    const button=add(plot,'button','','activity-bar');
+    bind(button,row,period(row));
+    const last=index===rows.length-1;
+    if(last || (index%labelEvery===0 && index<rows.length-labelEvery/2)) {
+      const caption=add(dates,'span',shortDate.format(new Date((last?row.end||row.date:row.date)+'T00:00:00Z')));
+      caption.style.gridColumn=String(index+1);
+    }
+  });
+}
+function drawActivity(days) {
+  const card=$('activity-card');
+  card.hidden=!days?.length;
+  if(card.hidden) return;
+  const calendar=new Intl.DateTimeFormat(locale,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
+  const month=new Intl.DateTimeFormat(locale,{month:'short',timeZone:'UTC'});
+  const asDate=day=>new Date(day+'T00:00:00Z');
+  const daily=activityMode==='daily';
+  const bars=activityView==='bars';
+  const weeks=Array.from({length:Math.ceil(days.length/7)},(_,index)=>days.slice(index*7,index*7+7));
+  const samples=days.map(row=>row.tokens).filter(tokens=>tokens>0).sort((a,b)=>a-b);
+  const percentile=(samples.length-1)*0.95;
+  const low=samples[Math.floor(percentile)]||0;
+  const high=samples[Math.ceil(percentile)]||0;
+  const scale=low+(high-low)*(percentile-Math.floor(percentile));
+  let running=0;
+  const runningModels=new Map();
+  const legendModels=new Map();
+  const period=row=>!row.end?calendar.format(asDate(row.date)):
+    calendar.formatRange(asDate(activityMode==='cumulative'?days[0].date:row.date),asDate(row.end));
+  const weekly=weeks.map(week=>{
+    const tokens=week.reduce((sum,row)=>sum+row.tokens,0);
+    const totals=new Map();
+    for(const day of week) for(const {model,tokens} of activityBreakdown(day)) {
+      if(tokens<=0) continue;
+      totals.set(model,(totals.get(model)||0)+tokens);
+      legendModels.set(model,(legendModels.get(model)||0)+tokens);
+    }
+    running+=tokens;
+    for(const [model,count] of totals) runningModels.set(model,(runningModels.get(model)||0)+count);
+    const cumulative=activityMode==='cumulative';
+    const models=[...(cumulative?runningModels:totals)].map(([model,tokens])=>({model,tokens}));
+    return {date:week[0].date,end:week.at(-1).date,tokens:cumulative?running:tokens,models};
+  });
+  const legend=[...legendModels].sort(([a],[b])=>a===null?1:b===null?-1:a.localeCompare(b))
+    .map(([model,tokens],index)=>{
+      activityColors.set(model,index);
+      return {model,tokens};
+    });
+  const peak=Math.max(...weekly.map(row=>row.tokens));
+  const grid=$(bars?'activity-bar-plot':'activity-grid');
+  const scroll=$(bars?'activity-bar-scroll':'activity-scroll');
+  $('activity-scroll').hidden=bars;
+  $('activity-bar-view').hidden=!bars;
+  const focused=grid.contains(document.activeElement);
+  const buttons=[];
+  grid.replaceChildren();
+  let selected, readout;
+  function show(item) {
+    readout=item;
+    $('activity-date').textContent=item.period;
+    $('activity-amount').textContent=item.amount;
+    drawActivityModelTotals($('activity-models'),bars?item.visibleModels:[]);
+  }
+  function applyFilter(item) {
+    item.visibleModels=bars?item.models.filter(({model})=>!mutedActivityModels.has(model)):[];
+    item.visibleTokens=bars?item.visibleModels.reduce((sum,{tokens})=>sum+tokens,0):item.tokens;
+    item.amount=`${num(item.visibleTokens)} ${t('tokens')}`;
+    const label=item.period+' · '+item.amount;
+    item.button.setAttribute('aria-label',label);
+    item.button.title=label;
+  }
+  function refreshChart() {
+    for(const item of buttons) applyFilter(item);
+    if(bars) drawActivityStacks(buttons);
+  }
+  function select(item) {
+    if(selected) {
+      selected.button.tabIndex=-1;
+      selected.button.setAttribute('aria-pressed','false');
+    }
+    selected=item;
+    activitySelection=item.date;
+    item.button.tabIndex=0;
+    item.button.setAttribute('aria-pressed','true');
+    show(item);
+  }
+  function bind(button,row,period) {
+    const item={button,date:row.date,period,tokens:row.tokens,models:activityBreakdown(row)};
+    button.type='button';
+    button.tabIndex=-1;
+    button.setAttribute('aria-pressed','false');
+    button.addEventListener('pointerenter',()=>show(item));
+    button.addEventListener('click',()=>select(item));
+    buttons.push(item);
+  }
+  if(bars) drawActivityBars(daily?days:weekly,bind,period,daily);
+  else weeks.forEach((week,index)=>{
+    const column=add(grid,daily?'div':'button','','activity-week');
+    if(daily) {
+      for(const row of week) {
+        const cell=add(column,'button','','activity-cell');
+        const ratio=scale>0?row.tokens/scale:0;
+        cell.dataset.level=ratio>0?Math.min(4,Math.ceil(ratio*4)):0;
+        bind(cell,row,calendar.format(asDate(row.date)));
+      }
+    } else {
+      const row=weekly[index];
+      const height=peak>0?Math.ceil(7*row.tokens/peak):0;
+      for(let i=0;i<7;i++) {
+        const square=add(column,'span','','activity-cell');
+        square.dataset.level=i>=7-height?4:0;
+        square.setAttribute('aria-hidden','true');
+      }
+      bind(column,row,period(row));
+    }
+  });
+  const labels=$('activity-months');
+  labels.replaceChildren();
+  const months=days.filter((day,index)=>!index || day.date.endsWith('-01')).slice(-12);
+  for(const day of months) {
+    const label=add(labels,'span',month.format(asDate(day.date)));
+    label.style.gridColumn=String(Math.floor(days.indexOf(day)/7)+1);
+  }
+  refreshChart();
+  select(buttons.find(item=>item.date===activitySelection)||buttons.at(-1));
+  drawActivityLegend(bars?legend:[],()=>{
+    refreshChart();
+    show(readout);
+  });
+  grid.onpointerleave=()=>show(selected);
+  grid.onkeydown=event=>{
+    const vertical=daily&&!bars;
+    const step={ArrowUp:vertical?-1:0,ArrowDown:vertical?1:0,ArrowLeft:vertical?-7:-1,ArrowRight:vertical?7:1}[event.key];
+    if(!step) return;
+    event.preventDefault();
+    const item=buttons[Math.max(0,Math.min(buttons.length-1,buttons.indexOf(selected)+step))];
+    select(item);
+    item.button.focus();
+  };
+  if(bars?barScrollMode!==activityMode:!activityRevealed) {
+    if(bars) barScrollMode=activityMode;
+    else activityRevealed=true;
+    requestAnimationFrame(()=>{scroll.scrollLeft=scroll.scrollWidth;});
+  }
+  if(focused) selected.button.focus({preventScroll:true});
+}
 function drawOverview(data) {
   overviewData={...data};
   for(const key of ['active','archived']) {
@@ -587,6 +936,7 @@ function drawOverview(data) {
     add(item,'strong',num(data[key].tokens),'numeric');
   }
   drawConversationShares([...overviewData.active.sessions,...overviewData.archived.sessions],total);
+  drawActivity(data.activity);
   drawOverviewGroups();
   $('overview-data').hidden=false;
 }
@@ -707,6 +1057,20 @@ $('switch-view').addEventListener('click',()=>showView(root.dataset.view==='over
 $('refresh').addEventListener('click',()=>root.dataset.view==='overview'?refreshOverview():refresh(!$('binding').hidden));
 $('overview-search').addEventListener('input',drawOverviewGroups);
 $('overview-sort').addEventListener('change',drawOverviewGroups);
+const activityButtons=$('activity-card').querySelectorAll('[data-activity-mode]');
+for(const button of activityButtons) button.addEventListener('click',()=>{
+  activityMode=button.dataset.activityMode;
+  activitySelection='';
+  for(const option of activityButtons) option.setAttribute('aria-pressed',String(option===button));
+  drawActivity(overviewData?.activity);
+});
+const activityViews=$('activity-card').querySelectorAll('[data-activity-view]');
+for(const button of activityViews) button.addEventListener('click',()=>{
+  if(activityView===button.dataset.activityView) return;
+  activityView=button.dataset.activityView;
+  for(const option of activityViews) option.setAttribute('aria-pressed',String(option===button));
+  drawActivity(overviewData?.activity);
+});
 
 function refreshVisibleView() {
   if(!ready || document.hidden) return;
@@ -725,7 +1089,7 @@ document.addEventListener('visibilitychange',refreshVisibleView);
     applyLocale(root.dataset.locale);
     if(root.dataset.view!=='theme') showView(root.dataset.view);
     if(host){
-      const init=await rpc('ui/initialize',{appInfo:{name:'Token Counter(Codex)',version:'0.1.14'},appCapabilities:{},protocolVersion:'2026-01-26'});
+      const init=await rpc('ui/initialize',{appInfo:{name:'Token Counter(Codex)',version:'0.1.20'},appCapabilities:{},protocolVersion:'2026-01-26'});
       const linked=applyContext(init?.hostContext);
       parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');
       if(linked && !target && root.dataset.view!=='theme') bind(linked);

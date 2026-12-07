@@ -5,6 +5,14 @@
     "thread_usage": ["对话用量", "對話用量", "Conversation usage", "会話の使用量", "Chat-Verbrauch", "Uso de la conversación", "대화 사용량"],
     "overview_title": ["用量总览", "用量總覽", "Usage overview", "使用量の概要", "Verbrauchsübersicht", "Resumen de uso", "사용량 개요"],
     "overview": ["总览", "總覽", "Overview", "概要", "Übersicht", "Resumen", "개요"],
+    "activity": ["用量活动", "用量活動", "Token activity", "トークン使用状況", "Token-Aktivität", "Actividad de tokens", "토큰 사용 현황"],
+    "activity_daily": ["每日", "每日", "Daily", "日別", "Täglich", "Diario", "일별"],
+    "activity_weekly": ["每周", "每週", "Weekly", "週別", "Wöchentlich", "Semanal", "주별"],
+    "activity_cumulative": ["累计", "累計", "Cumulative", "累計", "Kumulativ", "Acumulado", "누적"],
+    "activity_chart": ["图表类型", "圖表類型", "Chart type", "グラフ形式", "Diagrammtyp", "Tipo de gráfico", "차트 유형"],
+    "activity_heatmap": ["热图", "熱圖", "Heatmap", "ヒートマップ", "Heatmap", "Mapa de calor", "히트맵"],
+    "activity_bars": ["柱状图", "柱狀圖", "Bars", "棒グラフ", "Balken", "Barras", "막대"],
+    "activity_models": ["按模型筛选用量", "依模型篩選用量", "Filter usage by model", "モデルで使用量を絞り込む", "Verbrauch nach Modell filtern", "Filtrar el uso por modelo", "모델별 사용량 필터링"],
     "conversation": ["对话", "對話", "Conversation", "会話", "Chat", "Conversación", "대화"],
     "choose": ["选择会话", "選擇對話", "Choose conversation", "会話を選択", "Chat auswählen", "Elegir conversación", "대화 선택"],
     "choose_local": ["选择本地会话", "選擇本機對話", "Choose a local conversation", "ローカル会話を選択", "Lokalen Chat auswählen", "Elegir una conversación local", "로컬 대화 선택"],
@@ -85,6 +93,13 @@
     "theme_chart_track": ["占比长条底轨", "占比長條底軌", "Share bar track", "構成比バーの背景", "Hintergrund des Anteilsbalkens", "Fondo de la barra de proporciones", "비중 막대 배경"],
     "theme_chart_text": ["占比条数字", "占比條數字", "Share bar numbers", "構成比バーの数値", "Zahlen im Anteilsbalken", "Cifras de la barra de proporciones", "비중 막대 숫자"],
     "theme_meter_track": ["卡片进度条底轨", "卡片進度條底軌", "Card bar track", "カードのバー背景", "Balkenhintergrund der Karten", "Fondo de la barra de tarjeta", "카드 막대 배경"],
+    "theme_activity_surface": ["用量活动卡片背景", "用量活動卡片背景", "Activity card background", "使用状況カードの背景", "Hintergrund der Aktivitätskarte", "Fondo de la tarjeta de actividad", "사용 활동 카드 배경"],
+    "theme_activity_grid": ["柱状图网格线", "柱狀圖格線", "Bar chart gridlines", "棒グラフのグリッド線", "Gitternetzlinien des Balkendiagramms", "Líneas de cuadrícula del gráfico", "막대 차트 격자선"],
+    "theme_activity_labels": ["日期与坐标文字", "日期與座標文字", "Date and axis labels", "日付と軸ラベル", "Datums- und Achsenbeschriftungen", "Etiquetas de fecha y ejes", "날짜 및 축 레이블"],
+    "theme_activity_focus": ["悬停与选中高亮", "懸停與選取醒目提示", "Hover and selection highlight", "ホバーと選択時の強調色", "Hervorhebung bei Zeigerkontakt und Auswahl", "Resaltado al pasar el cursor o seleccionar", "마우스 오버 및 선택 강조색"],
+    "theme_activity_empty": ["热图空白格", "熱圖無用量色塊", "Heatmap zero-usage cells", "ヒートマップの使用量ゼロのセル", "Heatmap-Felder ohne Verbrauch", "Celdas del mapa sin uso", "히트맵 사용량 0 칸"],
+    "theme_activity_level": ["热图色阶 {number}", "熱圖色階 {number}", "Heatmap level {number}", "ヒートマップのレベル {number}", "Heatmap-Stufe {number}", "Nivel {number} del mapa de calor", "히트맵 단계 {number}"],
+    "theme_activity_model": ["柱状图模型色 {number}", "柱狀圖模型色 {number}", "Bar chart model color {number}", "棒グラフのモデル色 {number}", "Modellfarbe {number} im Balkendiagramm", "Color de modelo {number} en las barras", "막대 차트 모델 색상 {number}"],
     "theme_series": ["分段颜色 {number}", "分段顏色 {number}", "Segment color {number}", "セグメント色 {number}", "Segmentfarbe {number}", "Color del segmento {number}", "구간 색상 {number}"]
   }
 }

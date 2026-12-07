@@ -36,6 +36,26 @@
       "share_6": ["--share-6", "theme_series"],
       "share_7": ["--share-7", "theme_series"],
       "share_8": ["--share-8", "theme_series"]
+    },
+    "activity": {
+      "activity_surface": ["--activity-surface", "theme_activity_surface", "var(--surface)"],
+      "activity_grid": ["--activity-grid-line", "theme_activity_grid", "var(--line)"],
+      "activity_labels": ["--activity-label", "theme_activity_labels", "var(--muted)"],
+      "activity_focus": ["--activity-selection", "theme_activity_focus", "var(--accent)"],
+      "activity_heat_0": ["--activity-heat-0", "theme_activity_empty"],
+      "activity_heat_1": ["--activity-heat-1", "theme_activity_level"],
+      "activity_heat_2": ["--activity-heat-2", "theme_activity_level"],
+      "activity_heat_3": ["--activity-heat-3", "theme_activity_level"],
+      "activity_heat_4": ["--activity-heat-4", "theme_activity_level"],
+      "activity_model_1": ["--activity-model-1", "theme_activity_model", "var(--share-1)"],
+      "activity_model_2": ["--activity-model-2", "theme_activity_model", "var(--share-2)"],
+      "activity_model_3": ["--activity-model-3", "theme_activity_model", "var(--share-3)"],
+      "activity_model_4": ["--activity-model-4", "theme_activity_model", "var(--share-4)"],
+      "activity_model_5": ["--activity-model-5", "theme_activity_model", "var(--share-5)"],
+      "activity_model_6": ["--activity-model-6", "theme_activity_model", "var(--share-6)"],
+      "activity_model_7": ["--activity-model-7", "theme_activity_model", "var(--share-7)"],
+      "activity_model_8": ["--activity-model-8", "theme_activity_model", "var(--share-8)"],
+      "activity_unknown": ["--activity-model-unknown", "not_attributed", "var(--muted)"]
     }
   },
   "presets": {
