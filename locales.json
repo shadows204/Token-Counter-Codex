@@ -100,6 +100,9 @@
     "theme_activity_empty": ["热图空白格", "熱圖無用量色塊", "Heatmap zero-usage cells", "ヒートマップの使用量ゼロのセル", "Heatmap-Felder ohne Verbrauch", "Celdas del mapa sin uso", "히트맵 사용량 0 칸"],
     "theme_activity_level": ["热图色阶 {number}", "熱圖色階 {number}", "Heatmap level {number}", "ヒートマップのレベル {number}", "Heatmap-Stufe {number}", "Nivel {number} del mapa de calor", "히트맵 단계 {number}"],
     "theme_activity_model": ["柱状图模型色 {number}", "柱狀圖模型色 {number}", "Bar chart model color {number}", "棒グラフのモデル色 {number}", "Modellfarbe {number} im Balkendiagramm", "Color de modelo {number} en las barras", "막대 차트 모델 색상 {number}"],
+    "theme_activity_loader_left": ["加载动画左柱", "載入動畫左柱", "Loading animation left bar", "読み込みアニメーションの左バー", "Linker Balken der Ladeanimation", "Barra izquierda de la animación de carga", "로딩 애니메이션 왼쪽 막대"],
+    "theme_activity_loader_center": ["加载动画中柱", "載入動畫中柱", "Loading animation middle bar", "読み込みアニメーションの中央バー", "Mittlerer Balken der Ladeanimation", "Barra central de la animación de carga", "로딩 애니메이션 가운데 막대"],
+    "theme_activity_loader_right": ["加载动画右柱", "載入動畫右柱", "Loading animation right bar", "読み込みアニメーションの右バー", "Rechter Balken der Ladeanimation", "Barra derecha de la animación de carga", "로딩 애니메이션 오른쪽 막대"],
     "theme_series": ["分段颜色 {number}", "分段顏色 {number}", "Segment color {number}", "セグメント色 {number}", "Segmentfarbe {number}", "Color del segmento {number}", "구간 색상 {number}"]
   }
 }

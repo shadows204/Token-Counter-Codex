@@ -19,6 +19,17 @@ h1,h2,p{margin:0}h1{font-size:22px;line-height:1.15;font-weight:740;letter-spaci
 .history{margin-top:17px}.history h2{margin-bottom:8px}.history-list details+details{border-top:1px solid var(--line)}summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}.turn-row{display:grid;grid-template-columns:minmax(0,1fr) max-content auto;align-items:center;gap:9px;padding:10px 12px}.turn-label{display:grid;gap:3px;min-width:0}.turn-label time,.turn-label>span:first-child{font-weight:650}.turn-label small{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);overflow-wrap:anywhere}.turn-count{font-size:15px;font-weight:720}.caret{width:7px;height:7px;border-block-start:1px solid var(--muted);border-inline-end:1px solid var(--muted);transform:rotate(45deg);margin-inline-end:2px}details[open] .caret{transform:rotate(135deg)}.turn-detail{padding:1px 12px 11px}.state{color:var(--muted);font-size:11px;font-weight:550;margin-inline-start:6px}
 [data-view=overview] main{max-width:1150px;padding-block:clamp(18px,4vw,42px) 40px}
 [data-view=overview] h1{font-size:clamp(22px,3.3vw,32px)}
+#overview-loading{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none}
+.overview-loading-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:root{--activity-loader-left:color-mix(in srgb,var(--accent) 84%,var(--surface));--activity-loader-center:var(--accent);--activity-loader-right:var(--accent-2)}
+.activity-loader-bars{display:flex;align-items:flex-end;justify-content:center;gap:8px;height:52px}
+.activity-loader-bars span{width:11px;height:var(--bar-height);border-radius:5px 5px 4px 4px;background:var(--bar-color);transform-origin:bottom;animation:overview-loader-wave 1.32s cubic-bezier(.42,0,.2,1) infinite;animation-delay:var(--bar-delay,0s)}
+.activity-loader-bars span:nth-child(1){--bar-height:35px;--bar-color:var(--activity-loader-left);--bar-delay:-.32s}
+.activity-loader-bars span:nth-child(2){--bar-height:51px;--bar-color:var(--activity-loader-center);--bar-delay:-.16s}
+.activity-loader-bars span:nth-child(3){--bar-height:41px;--bar-color:var(--activity-loader-right)}
+@keyframes overview-loader-wave{0%,100%{transform:scaleY(.38);opacity:.66}52%{transform:scaleY(1);opacity:1}}
+@media(prefers-reduced-motion:no-preference){#overview-loading:not([hidden]) .activity-loader-bars span{will-change:transform,opacity}}
+@media(prefers-reduced-motion:reduce){.activity-loader-bars span{animation:none}}
 .view-button{padding:0 10px;font-weight:650;white-space:nowrap}
 .overview-hero{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px;min-height:clamp(215px,28vw,320px);padding:clamp(20px,4.5vw,48px);border:1px solid var(--line);border-radius:32px 32px 68px 32px;background:radial-gradient(ellipse at 100% 4%,color-mix(in srgb,var(--accent-2) 28%,var(--surface)),transparent 68%),linear-gradient(135deg,color-mix(in srgb,var(--accent) 24%,var(--surface)),var(--surface) 66%);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--ink) 14%,transparent)}
 .overview-hero h2{font-size:clamp(14px,2.7vw,20px)}
@@ -148,6 +159,9 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 .theme-activity-sample .activity-bar-plot{background-size:100% 50%}
 .theme-activity-sample .activity-stack{max-width:15px}
 .theme-activity-sample .activity-bar-dates{min-height:0;font-size:10px;display:flex;justify-content:space-between}
+.theme-activity-sample:has(.activity-loader-bars){grid-template-columns:auto minmax(0,1fr) auto}
+.theme-activity-sample .activity-loader-bars{align-self:center;transform:scale(.7)}
+@media(max-width:340px){.theme-activity-sample:has(.activity-loader-bars){grid-template-columns:auto minmax(0,1fr)}.theme-activity-sample .activity-loader-bars{grid-column:1/-1;justify-self:center;height:39px}}
 .theme-toolbar,.theme-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .theme-toolbar{margin-bottom:12px}.theme-toolbar label{display:flex;align-items:center;gap:8px;font-weight:620}.theme-toolbar select{padding:5px 8px;min-width:0}
 .theme-groups{display:grid;gap:8px}.theme-group{border:1px solid var(--line);border-radius:12px;background:var(--control-surface);overflow:hidden}
@@ -182,6 +196,10 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 </div>
 <div id="overview-view" hidden>
   <p id="overview-status" role="status" hidden></p>
+  <div id="overview-loading" role="status" hidden>
+    <span class="overview-loading-label" data-text="loading">正在读取用量…</span>
+    <div class="activity-loader-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+  </div>
   <div id="overview-data" hidden>
     <section class="overview-hero" aria-labelledby="overview-title">
       <div>
@@ -279,6 +297,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visi
 </div>
 </main>
 <script type="application/json" id="locale-pack">{}</script>
+<script type="application/json" id="initial-theme">{}</script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -297,6 +316,7 @@ const defaultTheme={preset:'current',base:'current',colors:{},frosted:false};
 let locale='', languageIndex=0, timeFormat, overviewDate, numberFormat, percentFormat;
 let seq=0, target='', timer, loading=false, catalogLoaded=false, historyKey='', sessionColors=new Map();
 let ready=false, overviewLoading=false, overviewData=null;
+let overviewRefreshedAt=-Infinity, appliedThemeKey='';
 let overviewColors=new Map(), shareSelection='';
 let activityMode='daily', activityView='heatmap', activitySelection='', activityRevealed=false, barScrollMode='';
 const activityColors=new Map();
@@ -355,6 +375,9 @@ function applyContext(context) {
 }
 function applyTheme(state=defaultTheme) {
   if(!themeConfig) return;
+  const key=JSON.stringify(state);
+  if(key===appliedThemeKey) return;
+  appliedThemeKey=key;
   const preset=themeConfig.presets[state.preset==='custom'?state.base:state.preset]||themeConfig.presets.current;
   const colors=state.preset==='custom'?{...preset.colors,...state.colors}:preset.colors;
   for(const {key,property} of themeFields) {
@@ -696,6 +719,7 @@ function drawActivityThemeSample(section) {
   const dates=add(chartBody,'div','','activity-bar-dates');
   const format=new Intl.DateTimeFormat(locale,{month:'short',day:'numeric',timeZone:'UTC'});
   for(const day of [1,8]) add(dates,'span',format.format(new Date(Date.UTC(2026,0,day))));
+  sample.append($('overview-loading').querySelector('.activity-loader-bars').cloneNode(true));
 }
 function drawActivityModelTotals(list, models) {
   list.replaceChildren();
@@ -911,12 +935,7 @@ function drawActivity(days) {
   }
   if(focused) selected.button.focus({preventScroll:true});
 }
-function drawOverview(data) {
-  overviewData={...data};
-  for(const key of ['active','archived']) {
-    const group=data[key];
-    overviewData[key]={...group,sessions:group.sessions.filter(row=>Number.isSafeInteger(row.tokens))};
-  }
+function drawOverviewTotals(data) {
   const total=data.tokens;
   const count=overviewData.active.sessions.length+overviewData.archived.sessions.length;
   const missing=data.active.missing+data.archived.missing;
@@ -936,19 +955,35 @@ function drawOverview(data) {
     add(item,'strong',num(data[key].tokens),'numeric');
   }
   drawConversationShares([...overviewData.active.sessions,...overviewData.archived.sessions],total);
-  drawActivity(data.activity);
   drawOverviewGroups();
+}
+function drawOverview(data) {
+  const groupKey=JSON.stringify([locale,data.tokens,data.active,data.archived]);
+  const activityKey=JSON.stringify([locale,data.activity]);
+  const groupsChanged=overviewData?.groupKey!==groupKey;
+  const activityChanged=overviewData?.activityKey!==activityKey;
+  const previous=overviewData;
+  overviewData={...data,groupKey,activityKey};
+  for(const key of ['active','archived']) {
+    const group=data[key];
+    overviewData[key]=groupsChanged
+      ? {...group,sessions:group.sessions.filter(row=>Number.isSafeInteger(row.tokens))}
+      : previous[key];
+  }
+  if(groupsChanged) drawOverviewTotals(data);
+  if(activityChanged) drawActivity(data.activity);
   $('overview-data').hidden=false;
 }
-async function refreshOverview() {
-  if(overviewLoading) return;
+async function refreshOverview(manual=false) {
+  if(overviewLoading || (!manual && performance.now()-overviewRefreshedAt<1000)) return;
   overviewLoading=true;
   const feedback=$('overview-status');
-  feedback.textContent=overviewData?'':t('loading');
-  feedback.hidden=!!overviewData;
-  try {drawOverview(await get('','overview'));feedback.hidden=true;}
+  const loader=$('overview-loading');
+  feedback.hidden=true;
+  loader.hidden=!!overviewData;
+  try {drawOverview(await get('','overview'));}
   catch(error) {feedback.textContent=error.message;feedback.hidden=false;}
-  finally {overviewLoading=false;}
+  finally {loader.hidden=true;overviewLoading=false;overviewRefreshedAt=performance.now();}
 }
 function showView(view) {
   const overview=view==='overview';
@@ -1054,7 +1089,7 @@ $('binding').addEventListener('submit',e=>{e.preventDefault();bind($('thread').v
 $('recent').addEventListener('change',()=>bind($('recent').value));
 $('choose').addEventListener('click',()=>{showPicker($('binding').hidden);if(!$('binding').hidden && !catalogLoaded) refresh();});
 $('switch-view').addEventListener('click',()=>showView(root.dataset.view==='overview'?'thread':'overview'));
-$('refresh').addEventListener('click',()=>root.dataset.view==='overview'?refreshOverview():refresh(!$('binding').hidden));
+$('refresh').addEventListener('click',()=>root.dataset.view==='overview'?refreshOverview(true):refresh(!$('binding').hidden));
 $('overview-search').addEventListener('input',drawOverviewGroups);
 $('overview-sort').addEventListener('change',drawOverviewGroups);
 const activityButtons=$('activity-card').querySelectorAll('[data-activity-mode]');
@@ -1087,9 +1122,12 @@ document.addEventListener('visibilitychange',refreshVisibleView);
   }
   try {
     applyLocale(root.dataset.locale);
+    const initialTheme=JSON.parse($('initial-theme').textContent);
+    if(initialTheme.preset) applyTheme(initialTheme);
     if(root.dataset.view!=='theme') showView(root.dataset.view);
+    if(root.dataset.view==='overview') $('overview-loading').hidden=false;
     if(host){
-      const init=await rpc('ui/initialize',{appInfo:{name:'Token Counter(Codex)',version:'0.1.20'},appCapabilities:{},protocolVersion:'2026-01-26'});
+      const init=await rpc('ui/initialize',{appInfo:{name:'Token Counter(Codex)',version:'0.1.22'},appCapabilities:{},protocolVersion:'2026-01-26'});
       const linked=applyContext(init?.hostContext);
       parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');
       if(linked && !target && root.dataset.view!=='theme') bind(linked);
@@ -1103,6 +1141,7 @@ document.addEventListener('visibilitychange',refreshVisibleView);
     showView(root.dataset.view);
     timer=setInterval(()=>{if(!document.hidden && root.dataset.view==='thread' && target) refresh();},2500);
   } catch(e) {
+    $('overview-loading').hidden=true;
     if(root.dataset.view==='theme') {$('theme-view').hidden=false;$('theme-loading').textContent=e.message;}
     else if(root.dataset.view==='overview') {$('overview-status').textContent=e.message;$('overview-status').hidden=false;}
     else status(e.message);

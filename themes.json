@@ -55,7 +55,10 @@
       "activity_model_6": ["--activity-model-6", "theme_activity_model", "var(--share-6)"],
       "activity_model_7": ["--activity-model-7", "theme_activity_model", "var(--share-7)"],
       "activity_model_8": ["--activity-model-8", "theme_activity_model", "var(--share-8)"],
-      "activity_unknown": ["--activity-model-unknown", "not_attributed", "var(--muted)"]
+      "activity_unknown": ["--activity-model-unknown", "not_attributed", "var(--muted)"],
+      "activity_loader_left": ["--activity-loader-left", "theme_activity_loader_left"],
+      "activity_loader_center": ["--activity-loader-center", "theme_activity_loader_center"],
+      "activity_loader_right": ["--activity-loader-right", "theme_activity_loader_right"]
     }
   },
   "presets": {

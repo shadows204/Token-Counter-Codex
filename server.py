@@ -20,7 +20,7 @@ ZERO = dict.fromkeys(KEYS, 0)
 UI = "ui://token-counter-codex/panel.html"
 OVERVIEW = "ui://token-counter-codex/overview.html"
 THEME_EDITOR = "ui://token-counter-codex/theme.html"
-VERSION = "0.1.20"
+VERSION = "0.1.22"
 ACTIVITY_WEEKS = 52
 PREFERENCES = "token-counter-settings.json"
 THEME_PREFERENCES = "token-counter-theme.json"
@@ -44,8 +44,9 @@ ICONS = [{"src": "data:image/png;base64," + base64.b64encode((HERE / "assets/usa
           "mimeType": "image/png", "sizes": ["64x64"]}]
 STARTS = {"task_started", "turn_started"}
 ENDS = {"task_complete", "task_completed", "turn_complete", "turn_completed", "turn_aborted"}
-ACTIVITY_EVENTS = re.compile(rb'"(?:token_count|turn_context|' +
-                             "|".join(sorted(STARTS | ENDS)).encode("ascii") + rb')"')
+USAGE_RECORDS = r'"(?:session_meta|token_count|turn_context|' + "|".join(sorted(STARTS | ENDS)) + r')"'
+ACTIVITY_EVENTS = re.compile(USAGE_RECORDS.encode("ascii"))
+STATS_EVENTS = re.compile(USAGE_RECORDS)
 CACHE = collections.OrderedDict()
 SUMMARY_CACHE = {}
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}")
@@ -95,7 +96,7 @@ def parse(lines):
 
     for line in lines:
         # Ignore a line while Codex is still writing it.
-        if not line.endswith("\n"):
+        if not line.endswith("\n") or not STATS_EVENTS.search(line):
             continue
         try:
             obj = json.loads(line)
@@ -235,20 +236,29 @@ def read_thread_index(home):
 
 
 def complete_lines_from_end(stream):
-    # Hold the leading fragment for the next chunk. Ignore an unfinished EOF record.
-    pos, tail, first = stream.seek(0, os.SEEK_END), b"", True
+    # Split each chunk once. A record can span many chunks, so join fragments
+    # only after finding the preceding newline.
+    pos = stream.seek(0, os.SEEK_END)
+    fragments = []
+    discard_suffix = True
     while pos:
         length = min(pos, 65536)
         pos -= length
         stream.seek(pos)
-        head, *lines = (stream.read(length) + tail).split(b"\n")
-        tail = head
-        if first and lines:
-            lines.pop()
-            first = False
-        yield from reversed(lines)
-    if not first:
-        yield tail
+        parts = stream.read(length).split(b"\n")
+        if len(parts) == 1:
+            if not discard_suffix:
+                fragments.append(parts[0])
+            continue
+        if discard_suffix:
+            # The bytes after the last newline aren't a complete record.
+            discard_suffix = False
+        else:
+            yield b"".join([parts[-1], *reversed(fragments)])
+        yield from reversed(parts[1:-1])
+        fragments = [parts[0]]
+    if not discard_suffix:
+        yield b"".join(reversed(fragments))
 
 
 def activity_record_date(obj):
@@ -545,12 +555,16 @@ TOOLS = [
 ]
 
 
-def panel_markup(locale=DEFAULT_LANGUAGE, view="thread", local=False):
+def panel_markup(locale=DEFAULT_LANGUAGE, view="thread", local=False, theme=None):
     html = (HERE / "panel.html").read_text(encoding="utf-8")
     html = html.replace('data-locale="zh-CN"', f'data-locale="{locale}"', 1)
     html = html.replace('<script type="application/json" id="locale-pack">{}</script>',
                         f'<script type="application/json" id="locale-pack">{PANEL_PAYLOAD}</script>', 1)
     html = html.replace('data-view="thread"', f'data-view="{view}"', 1)
+    if theme is not None:
+        initial_theme = json.dumps(theme).replace("<", "\\u003c")
+        html = html.replace('<script type="application/json" id="initial-theme">{}</script>',
+                            f'<script type="application/json" id="initial-theme">{initial_theme}</script>', 1)
     if local:
         html = html.replace('data-transport="mcp"', 'data-transport="local"', 1)
     return html
@@ -580,7 +594,7 @@ def dispatch(method, p, home):
     views = {UI: "thread", OVERVIEW: "overview", THEME_EDITOR: "theme"}
     if method == "resources/read" and p.get("uri") in views:
         return {"contents": [{"uri": p["uri"], "mimeType": "text/html;profile=mcp-app",
-                              "text": panel_markup(load_locale(home), views[p["uri"]]),
+                              "text": panel_markup(load_locale(home), views[p["uri"]], theme=load_theme(home)),
                               "_meta": {"ui": {"prefersBorder": False, "csp": {}}}}]}
     if method == "tools/call":
         name = p.get("name")
@@ -652,7 +666,8 @@ def serve_web(home):
                 return
             route = urlsplit(self.path)
             if route.path in ("/", "/overview", "/theme"):
-                data = panel_markup(load_locale(home), route.path.lstrip("/") or "thread", local=True).encode()
+                data = panel_markup(load_locale(home), route.path.lstrip("/") or "thread",
+                                    local=True, theme=load_theme(home)).encode()
                 mime = "text/html; charset=utf-8"
             elif route.path == "/stats" and self.headers.get("X-Token-Counter") == "local":
                 query = parse_qs(route.query)

@@ -1,6 +1,8 @@
 import base64
+import io
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -32,6 +34,14 @@ FIXTURE = [META, START, snap(200,20,50,7), snap(800,40,500,13), snap(800,40,500,
 
 
 class CounterTest(unittest.TestCase):
+    def test_reverse_reader_joins_long_records_and_skips_partial_tail(self):
+        records = [b"", b"a" * 65535, b"", b"b" * 370000, b"last"]
+        prefix = b"\n".join(records) + b"\n"
+        for suffix in (b"", b"unfinished", b"c" * 250000):
+            file = io.BytesIO(prefix + suffix)
+            self.assertEqual(list(server.complete_lines_from_end(file)), records[::-1])
+        self.assertEqual(list(server.complete_lines_from_end(io.BytesIO(b"x" * 150000))), [])
+
     def test_daily_activity_uses_snapshot_deltas_and_archive_deduplication(self):
         def at(day, count):
             item = json.loads(snap(count, 0))
@@ -248,7 +258,8 @@ class CounterTest(unittest.TestCase):
             params = {"name": "set_token_theme", "arguments": {"preset": "custom", "base": "midnight",
                        "colors": {"page": "#123ABC", "archive_card": "#394261", "share_8": "#aabbcc",
                                   "activity_model_1": "#006655", "activity_heat_2": "#eba712",
-                                  "activity_grid": "#0099CC"}, "frosted": True}}
+                                  "activity_grid": "#0099CC", "activity_loader_left": "#aa3366",
+                                  "activity_loader_center": "#33aa66", "activity_loader_right": "#3366aa"}, "frosted": True}}
             response = server.dispatch("tools/call", params, home)["_meta"]["tokenCounter"]["theme"]
             self.assertEqual(response["colors"]["page"], "#123abc")
             self.assertEqual(response["colors"]["activity_grid"], "#0099cc")
@@ -260,6 +271,9 @@ class CounterTest(unittest.TestCase):
             server.dispatch("tools/call", {"name": "settings.update", "arguments": {"set": {"preset": "自定义"}}}, home)
             applied = server.dispatch("tools/call", {"name": "read_token_counter", "arguments": {"mode": "theme"}}, home)
             self.assertEqual(applied["_meta"]["tokenCounter"]["theme"], {**response, "frosted": False})
+            panel = server.dispatch("resources/read", {"uri": server.OVERVIEW}, home)["contents"][0]["text"]
+            initial_theme = re.search(r'<script type="application/json" id="initial-theme">(.*?)</script>', panel)
+            self.assertEqual(json.loads(initial_theme[1]), {**response, "frosted": False})
             del params["arguments"]["colors"]["activity_model_1"]
             server.dispatch("tools/call", params, home)
             self.assertNotIn("activity_model_1", server.load_theme(home)["colors"])
