@@ -314,7 +314,10 @@ const themeFields=Object.entries(themeConfig?.groups||{}).flatMap(([group,fields
   Object.entries(fields).map(([key,[property,label,fallback]])=>({group,key,property,label,fallback})));
 const defaultTheme={preset:'current',base:'current',colors:{},frosted:false};
 let locale='', languageIndex=0, timeFormat, overviewDate, numberFormat, percentFormat;
-let seq=0, target='', timer, loading=false, catalogLoaded=false, historyKey='', sessionColors=new Map();
+let seq=0, target='', timer, loading=false, catalogLoaded=false, sessionColors=new Map();
+let threadRevision='', overviewRevision='';
+const refreshInterval=8000;
+const renderKeys=new WeakMap();
 let ready=false, overviewLoading=false, overviewData=null;
 let overviewRefreshedAt=-Infinity, appliedThemeKey='';
 let overviewColors=new Map(), shareSelection='';
@@ -350,13 +353,33 @@ function applyLocale(code) {
     for(const el of document.querySelectorAll(`[data-${key}]`)) el.setAttribute(attribute,t(el.dataset[key]));
   }
   updateViewLabels();
-  historyKey='';
   catalogLoaded=false;
 }
 
+function setText(node,text) {
+  if(node.textContent!==text) node.textContent=text;
+}
+function setHidden(node,hidden) {
+  if(node.hidden!==hidden) node.hidden=hidden;
+}
+function renderChanged(node,value) {
+  const key=JSON.stringify([locale,value]);
+  if(renderKeys.get(node)===key) return false;
+  renderKeys.set(node,key);
+  return true;
+}
+function syncChildren(parent,nodes) {
+  const keep=new Set(nodes);
+  for(const node of [...parent.children]) if(!keep.has(node)) node.remove();
+  let cursor=parent.firstElementChild;
+  for(const node of nodes) {
+    if(node===cursor) cursor=cursor.nextElementSibling;
+    else parent.insertBefore(node,cursor);
+  }
+}
 function status(message='') {
-  $('status').textContent=message;
-  $('status').hidden=!message;
+  setText($('status'),message);
+  setHidden($('status'),!message);
 }
 function showPicker(show) {
   $('binding').hidden=!show;
@@ -409,8 +432,12 @@ function rpc(method,params) {
     parent.postMessage({jsonrpc:'2.0',id,method,params},'*');
   });
 }
-async function get(thread,mode) {
+async function get(thread,mode,revision=null) {
   const args=mode?{mode}:thread?{thread}:{};
+  if(revision!==null) {
+    args.settled=true;
+    if(revision) args.revision=revision;
+  }
   let data;
   if (!host) {
     const r=await fetch('/stats?'+new URLSearchParams(args),{headers:{'X-Token-Counter':'local'}});
@@ -421,6 +448,7 @@ async function get(thread,mode) {
     data=r?._meta?.tokenCounter;
   }
   if(!data) throw new Error(t('unavailable'));
+  if(data.unchanged) return data;
   applyLocale(data.locale);
   if(root.dataset.view!=='theme') applyTheme(data.theme);
   return data;
@@ -632,31 +660,36 @@ function drawConversationShares(rows,total) {
   select(selected);
   if(restoreFocus) segments[selected].button.focus({preventScroll:true});
 }
-function drawUsageTile(grid,row,allTokens,opened) {
-  const tile=add(grid,row.usage?'details':'article','','usage-tile');
-  const color=overviewColors.get(row.id);
-  if(color) tile.style.setProperty('--tile',color);
-  if(row.usage) {
-    tile.dataset.session=row.id;
-    tile.open=opened.has(row.id);
-  }
-  const body=add(tile,row.usage?'summary':'div','','tile-body');
-  add(body,'span',conversationLabel(row),'tile-name');
-  const figure=add(body,'span','','tile-figure');
-  add(figure,'strong',num(row.tokens),'numeric');
-  add(figure,'span',t('tokens'),'unit');
-  if(row.usage) add(body,'span','','caret').setAttribute('aria-hidden','true');
-  const extra=add(body,'span','','tile-summary');
+function drawUsageTile(tile,row,allTokens) {
   const date=new Date(row.updated||'');
-  if(Number.isFinite(date.getTime())) add(extra,'time',overviewDate.format(date)).dateTime=date.toISOString();
-  if(allTokens>0) {
-    const proportion=row.tokens/allTokens;
-    add(extra,'span',percentText(proportion));
+  const dateLabel=Number.isFinite(date.getTime())?overviewDate.format(date):'';
+  if(renderChanged(tile,[row.title,row.tokens,row.usage,dateLabel])) {
+    const focused=tile.contains(document.activeElement);
+    tile.replaceChildren();
+    const body=add(tile,row.usage?'summary':'div','','tile-body');
+    add(body,'span',conversationLabel(row),'tile-name');
+    const figure=add(body,'span','','tile-figure');
+    add(figure,'strong',num(row.tokens),'numeric');
+    add(figure,'span',t('tokens'),'unit');
+    if(row.usage) add(body,'span','','caret').setAttribute('aria-hidden','true');
+    const extra=add(body,'span','','tile-summary');
+    if(dateLabel) add(extra,'time',dateLabel);
+    add(extra,'span','','tile-share');
     const bar=add(body,'span','','tile-meter');
     bar.setAttribute('aria-hidden','true');
-    add(bar,'span').style.width=`${proportion*100}%`;
+    add(bar,'span');
+    if(row.usage) drawFields(add(tile,'div','','tile-details'),row.usage);
+    if(focused) body.focus({preventScroll:true});
   }
-  if(row.usage) drawFields(add(tile,'div','','tile-details'),row.usage);
+  const color=overviewColors.get(row.id)||'';
+  if(tile.style.getPropertyValue('--tile')!==color) tile.style.setProperty('--tile',color);
+  const proportion=allTokens>0?row.tokens/allTokens:0;
+  setText(tile.querySelector('.tile-share'),allTokens>0?percentText(proportion):'');
+  const meter=tile.querySelector('.tile-meter');
+  setHidden(meter,!(allTokens>0));
+  const fill=meter.firstElementChild;
+  const width=`${proportion*100}%`;
+  if(fill.style.width!==width) fill.style.width=width;
 }
 function drawOverviewGroups() {
   if(!overviewData) return;
@@ -665,16 +698,33 @@ function drawOverviewGroups() {
   for(const key of ['active','archived']) {
     const group=overviewData[key];
     const grid=$(key+'-grid');
-    const opened=new Set([...grid.querySelectorAll('details[open]')].map(el=>el.dataset.session));
+    const existing=new Map([...grid.children].map(tile=>[tile.dataset.session,tile]));
     const rows=group.sessions.filter(row=>!query||row.title.toLocaleLowerCase(locale).includes(query)||row.id.includes(query));
     if(newest) rows.sort((a,b)=>(b.updated||'').localeCompare(a.updated||''));
-    $(key+'-count').textContent=num(rows.length);
+    setText($(key+'-count'),num(rows.length));
     const subtotal=$(key+'-total');
-    subtotal.textContent=num(group.tokens);
-    if(group.tokens!==null) add(subtotal,'span',t('tokens'),'unit');
-    grid.replaceChildren();
-    for(const row of rows) drawUsageTile(grid,row,overviewData.tokens,opened);
-    if(!rows.length) add(grid,'p',t(query?'no_match':'no_usage'),'overview-empty');
+    if(renderChanged(subtotal,group.tokens)) {
+      subtotal.textContent=num(group.tokens);
+      if(group.tokens!==null) add(subtotal,'span',t('tokens'),'unit');
+    }
+    const nodes=rows.map(row=>{
+      let tile=existing.get(row.id);
+      const tag=row.usage?'details':'article';
+      if(tile?.localName!==tag) {
+        tile=document.createElement(tag);
+        tile.className='usage-tile';
+        tile.dataset.session=row.id;
+      }
+      drawUsageTile(tile,row,overviewData.tokens);
+      return tile;
+    });
+    if(!nodes.length) {
+      const empty=existing.get(undefined)||document.createElement('p');
+      empty.className='overview-empty';
+      setText(empty,t(query?'no_match':'no_usage'));
+      nodes.push(empty);
+    }
+    syncChildren(grid,nodes);
   }
 }
 function activityBreakdown(row) {
@@ -937,53 +987,65 @@ function drawActivity(days) {
 }
 function drawOverviewTotals(data) {
   const total=data.tokens;
-  const count=overviewData.active.sessions.length+overviewData.archived.sessions.length;
+  const count=data.active.sessions.length+data.archived.sessions.length;
   const missing=data.active.missing+data.archived.missing;
-  $('overview-title').textContent=t(missing?'recorded_total':'all_total');
-  $('overview-total').textContent=num(total);
-  $('overview-count').textContent=num(count);
+  setText($('overview-title'),t(missing?'recorded_total':'all_total'));
+  setText($('overview-total'),num(total));
+  setText($('overview-count'),num(count));
   const ring=$('overview-ring');
-  ring.style.setProperty('--active-share',`${total>0?100*(data.active.tokens||0)/total:0}%`);
-  if(total>0) ring.style.setProperty('--archive-color','var(--accent-2)');
-  else ring.style.removeProperty('--archive-color');
-  const splits=$('overview-splits');
-  splits.replaceChildren();
-  for(const key of ['active','archived']) {
-    const item=add(splits,'li');
-    add(item,'span','','dot').setAttribute('aria-hidden','true');
-    add(item,'span',t(key));
-    add(item,'strong',num(data[key].tokens),'numeric');
+  if(renderChanged(ring,[total,data.active.tokens])) {
+    ring.style.setProperty('--active-share',`${total>0?100*(data.active.tokens||0)/total:0}%`);
+    if(total>0) ring.style.setProperty('--archive-color','var(--accent-2)');
+    else ring.style.removeProperty('--archive-color');
   }
-  drawConversationShares([...overviewData.active.sessions,...overviewData.archived.sessions],total);
-  drawOverviewGroups();
+  const splits=$('overview-splits');
+  for(const [index,key] of ['active','archived'].entries()) {
+    let item=splits.children[index];
+    if(!item) {
+      item=add(splits,'li');
+      add(item,'span','','dot').setAttribute('aria-hidden','true');
+      add(item,'span');
+      add(item,'strong','','numeric');
+    }
+    setText(item.children[1],t(key));
+    setText(item.lastElementChild,num(data[key].tokens));
+  }
 }
 function drawOverview(data) {
-  const groupKey=JSON.stringify([locale,data.tokens,data.active,data.archived]);
-  const activityKey=JSON.stringify([locale,data.activity]);
-  const groupsChanged=overviewData?.groupKey!==groupKey;
-  const activityChanged=overviewData?.activityKey!==activityKey;
-  const previous=overviewData;
-  overviewData={...data,groupKey,activityKey};
-  for(const key of ['active','archived']) {
-    const group=data[key];
-    overviewData[key]=groupsChanged
-      ? {...group,sessions:group.sessions.filter(row=>Number.isSafeInteger(row.tokens))}
-      : previous[key];
+  const active={...data.active,sessions:data.active.sessions.filter(row=>Number.isSafeInteger(row.tokens))};
+  const archived={...data.archived,sessions:data.archived.sessions.filter(row=>Number.isSafeInteger(row.tokens))};
+  overviewData={...data,active,archived};
+  drawOverviewTotals(overviewData);
+  const rows=[...active.sessions,...archived.sessions];
+  const shareInputs=rows.map(({id,title,tokens})=>[id,title,tokens]).sort((a,b)=>a[0].localeCompare(b[0]));
+  if(renderChanged($('share-strip'),[data.tokens,shareInputs])) drawConversationShares(rows,data.tokens);
+  const activeChanged=renderChanged($('active-grid'),[data.tokens,active]);
+  const archivedChanged=renderChanged($('archived-grid'),[data.tokens,archived]);
+  if(activeChanged || archivedChanged) {
+    // Both grids use the same total and share colors.
+    drawOverviewGroups();
   }
-  if(groupsChanged) drawOverviewTotals(data);
-  if(activityChanged) drawActivity(data.activity);
-  $('overview-data').hidden=false;
+  if(renderChanged($('activity-card'),data.activity)) drawActivity(data.activity);
+  setHidden($('overview-data'),false);
 }
+
 async function refreshOverview(manual=false) {
   if(overviewLoading || (!manual && performance.now()-overviewRefreshedAt<1000)) return;
   overviewLoading=true;
   const feedback=$('overview-status');
   const loader=$('overview-loading');
-  feedback.hidden=true;
-  loader.hidden=!!overviewData;
-  try {drawOverview(await get('','overview'));}
-  catch(error) {feedback.textContent=error.message;feedback.hidden=false;}
-  finally {loader.hidden=true;overviewLoading=false;overviewRefreshedAt=performance.now();}
+  setHidden(loader,!!overviewData);
+  try {
+    const data=await get('','overview',overviewRevision);
+    if(!data.unchanged) {
+      drawOverview(data);
+      overviewRevision=data.revision||'';
+    }
+    setHidden(feedback,true);
+  } catch(error) {
+    setText(feedback,error.message);
+    setHidden(feedback,false);
+  } finally {setHidden(loader,true);overviewLoading=false;overviewRefreshedAt=performance.now();}
 }
 function showView(view) {
   const overview=view==='overview';
@@ -1005,6 +1067,7 @@ function setSwatch(element, model) {
   element.style.setProperty('--swatch',sessionColors.get(model));
 }
 function drawCard(parent,usage,breakdown=[],names=[]) {
+  if(!renderChanged(parent,[usage,breakdown,names])) return;
   parent.replaceChildren();
   const hero=add(parent,'div','','hero');
   add(hero,'strong',num(usage?.total_tokens),'numeric');add(hero,'span',t('tokens'),'unit');
@@ -1025,15 +1088,17 @@ function drawCard(parent,usage,breakdown=[],names=[]) {
   }
 }
 function drawHistory(turns) {
-  const nextKey=JSON.stringify(turns);
-  if(nextKey===historyKey) return;
-  historyKey=nextKey;
-  $('history').hidden=!turns.length;
+  setHidden($('history'),!turns.length);
   const list=$('history-list');
-  const expanded=new Set([...list.children].filter(row=>row.open).map(row=>row.dataset.turn));
-  list.replaceChildren();
-  for (const turn of [...turns].reverse()) {
-    const details=add(list,'details');details.dataset.turn=String(turn.number);details.open=expanded.has(details.dataset.turn);
+  if(!renderChanged(list,turns)) return;
+  const existing=new Map([...list.children].map(row=>[row.dataset.turn,row]));
+  const nodes=[...turns].reverse().map(turn=>{
+    const number=String(turn.number);
+    const details=existing.get(number)||document.createElement('details');
+    if(!renderChanged(details,turn)) return details;
+    const focused=details.contains(document.activeElement);
+    details.dataset.turn=number;
+    details.replaceChildren();
     const row=add(details,'summary','','turn-row');
     const left=add(row,'span','','turn-label');
     const date=new Date(turn.time||'');
@@ -1046,15 +1111,21 @@ function drawHistory(turns) {
     add(row,'strong',num(turn.usage?.total_tokens),'turn-count numeric');
     add(row,'span','','caret').setAttribute('aria-hidden','true');
     drawFields(add(details,'div','','turn-detail'),turn.usage);
-  }
+    if(focused) row.focus({preventScroll:true});
+    return details;
+  });
+  syncChildren(list,nodes);
 }
 function showStats(data) {
-  $('metrics').hidden=!!data.error;
+  setHidden($('metrics'),!!data.error);
   if(data.error){status(data.error);return;}
   status();
   const turn=data.turn;
-  $('turn-title').textContent=t(turn?.status==='in_progress'?'current_turn':'latest_turn');
-  if(turn && turn.status!=='recorded') add($('turn-title'),'span',t(turn.status==='in_progress'?'in_progress':'interrupted'),'state');
+  const title=$('turn-title');
+  if(renderChanged(title,turn?.status)) {
+    title.textContent=t(turn?.status==='in_progress'?'current_turn':'latest_turn');
+    if(turn && turn.status!=='recorded') add(title,'span',t(turn.status==='in_progress'?'in_progress':'interrupted'),'state');
+  }
   const names=turn?.models||[];
   const breakdown=names.length===1 && turn?.usage?[{model:names[0],tokens:turn.usage.total_tokens}]:[];
   drawCard($('session'),data.total,data.model_usage||[]);
@@ -1074,16 +1145,25 @@ async function refresh(forceCatalog=false) {
       catalogLoaded=true;
     }
     if(!requested) return;
-    const data=await get(requested);
-    if(requested===target) showStats(data);
+    const data=await get(requested,'',threadRevision);
+    if(requested===target) {
+      if(!data.unchanged) {
+        showStats(data);
+        threadRevision=data.revision||'';
+      } else if(!$('metrics').hidden) status();
+    }
   } catch(e) {status(e.message);}
   finally {loading=false;if(requested!==target) refresh();}
 }
 function bind(value) {
   if (!value.trim()) return;
   target=value.trim();$('thread').value=target;$('metrics').hidden=true;
-  sessionColors=new Map();historyKey='';$('history-list').replaceChildren();
-  showPicker(false);status();refresh();
+  threadRevision='';
+  sessionColors=new Map();
+  for(const id of ['session','turn','history-list']) renderKeys.delete($(id));
+  $('history-list').replaceChildren();
+  showPicker(false);status();
+  if(root.dataset.view==='thread') refresh();
 }
 $('binding').addEventListener('submit',e=>{e.preventDefault();bind($('thread').value);});
 $('recent').addEventListener('change',()=>bind($('recent').value));
@@ -1110,7 +1190,7 @@ for(const button of activityViews) button.addEventListener('click',()=>{
 function refreshVisibleView() {
   if(!ready || document.hidden) return;
   if(root.dataset.view==='overview') refreshOverview();
-  else refresh(!$('binding').hidden);
+  else if(root.dataset.view==='thread') refresh(!$('binding').hidden);
 }
 addEventListener('focus',refreshVisibleView);
 document.addEventListener('visibilitychange',refreshVisibleView);
@@ -1127,19 +1207,23 @@ document.addEventListener('visibilitychange',refreshVisibleView);
     if(root.dataset.view!=='theme') showView(root.dataset.view);
     if(root.dataset.view==='overview') $('overview-loading').hidden=false;
     if(host){
-      const init=await rpc('ui/initialize',{appInfo:{name:'Token Counter(Codex)',version:'0.1.22'},appCapabilities:{},protocolVersion:'2026-01-26'});
+      const init=await rpc('ui/initialize',{appInfo:{name:'Token Counter(Codex)',version:'0.1.23'},appCapabilities:{},protocolVersion:'2026-01-26'});
       const linked=applyContext(init?.hostContext);
       parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*');
       if(linked && !target && root.dataset.view!=='theme') bind(linked);
       else if(!target && root.dataset.view==='thread') {
-        const data=await get('','current').catch(()=>null);
-        if(!target && data?.id && uuid.test(data.id)) {target=data.id;$('thread').value=data.id;showStats(data);}
+        const data=await get('','current','').catch(()=>null);
+        if(!target && data?.id && uuid.test(data.id)) {target=data.id;$('thread').value=data.id;threadRevision=data.revision||'';showStats(data);}
       }
     }
     if(root.dataset.view==='theme') {await showThemeEditor();return;}
     ready=true;
     showView(root.dataset.view);
-    timer=setInterval(()=>{if(!document.hidden && root.dataset.view==='thread' && target) refresh();},2500);
+    timer=setInterval(()=>{
+      if(document.hidden) return;
+      if(root.dataset.view==='overview') refreshOverview();
+      else if(root.dataset.view==='thread' && target) refresh();
+    },refreshInterval);
   } catch(e) {
     $('overview-loading').hidden=true;
     if(root.dataset.view==='theme') {$('theme-view').hidden=false;$('theme-loading').textContent=e.message;}

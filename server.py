@@ -2,6 +2,7 @@
 import argparse
 import base64
 import collections
+import hashlib
 import json
 import os
 import re
@@ -20,7 +21,7 @@ ZERO = dict.fromkeys(KEYS, 0)
 UI = "ui://token-counter-codex/panel.html"
 OVERVIEW = "ui://token-counter-codex/overview.html"
 THEME_EDITOR = "ui://token-counter-codex/theme.html"
-VERSION = "0.1.22"
+VERSION = "0.1.23"
 ACTIVITY_WEEKS = 52
 PREFERENCES = "token-counter-settings.json"
 THEME_PREFERENCES = "token-counter-theme.json"
@@ -46,7 +47,6 @@ STARTS = {"task_started", "turn_started"}
 ENDS = {"task_complete", "task_completed", "turn_complete", "turn_completed", "turn_aborted"}
 USAGE_RECORDS = r'"(?:session_meta|token_count|turn_context|' + "|".join(sorted(STARTS | ENDS)) + r')"'
 ACTIVITY_EVENTS = re.compile(USAGE_RECORDS.encode("ascii"))
-STATS_EVENTS = re.compile(USAGE_RECORDS)
 CACHE = collections.OrderedDict()
 SUMMARY_CACHE = {}
 MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,95}")
@@ -85,74 +85,156 @@ def model_context(data, contexts):
         contexts[turn_id].add(model)
 
 
-def parse(lines):
-    total, active, unassigned, saw_meta = None, None, False, False
-    history, contexts = [], collections.defaultdict(set)
+def usage_record(line):
+    if not line.endswith(b"\n") or not ACTIVITY_EVENTS.search(line):
+        return None
+    try:
+        obj = json.loads(line)
+    except (ValueError, UnicodeError):
+        return None
+    return obj if isinstance(obj, dict) else None
 
-    def snapshot(turn, status, when):
-        return {"number": len(history) + 1, "time": when or turn["start"], "status": status,
-                "models": sorted(contexts.get(turn["turn_id"], ())) if turn["turn_id"] else [],
+
+class ThreadUsage:
+    def __init__(self):
+        self.total = self.committed_total = self.active = None
+        self.unassigned = self.saw_meta = False
+        self.history = []
+        self.contexts = collections.defaultdict(set)
+        self.results = {}
+
+    def snapshot(self, status, when=None):
+        turn = self.active
+        return {"number": len(self.history) + 1, "time": when or turn["start"], "status": status,
+                "models": sorted(self.contexts.get(turn["turn_id"], ())) if turn["turn_id"] else [],
                 "usage": delta(turn["last"], turn["base"]) if not turn["uncertain"] else None}
 
-    for line in lines:
-        # Ignore a line while Codex is still writing it.
-        if not line.endswith("\n") or not STATS_EVENTS.search(line):
-            continue
-        try:
-            obj = json.loads(line)
-        except (ValueError, UnicodeError):
-            continue
-        if not isinstance(obj, dict):
-            continue
+    def finish(self, status, when=None):
+        self.history.append(self.snapshot(status, when))
+        self.committed_total = self.total
+        self.active = None
+        self.results.clear()
+
+    def add(self, obj):
         record_type = obj.get("type")
         if record_type == "session_meta":
-            saw_meta = True
+            self.saw_meta = True
         data = obj.get("payload")
         if not isinstance(data, dict):
-            continue
+            return
         if record_type == "turn_context":
-            model_context(data, contexts)
+            model_context(data, self.contexts)
+            self.results.pop(False, None)
         if record_type != "event_msg":
-            continue
+            return
         kind = data.get("type")
+        if not isinstance(kind, str):
+            return
         turn_id = data.get("turn_id") if isinstance(data.get("turn_id"), str) else None
         if kind in STARTS:
-            if active is not None:
-                if turn_id and turn_id == active["turn_id"]:
-                    continue
-                history.append(snapshot(active, "interrupted", None))
-            active = {"turn_id": turn_id, "base": total if total is not None else (ZERO if saw_meta else None),
-                      "last": None, "start": obj.get("timestamp"), "uncertain": False}
+            if self.active is not None:
+                if turn_id and turn_id == self.active["turn_id"]:
+                    return
+                self.finish("interrupted")
+            self.results.pop(False, None)
+            self.active = {"turn_id": turn_id, "base": self.total if self.total is not None else (ZERO if self.saw_meta else None),
+                           "last": None, "start": obj.get("timestamp"), "uncertain": False}
         elif kind == "token_count":
             snap = token_snapshot(obj)
             if snap is None:
-                continue
-            if active is not None:
-                if not turn_id or not active["turn_id"] or active["turn_id"] == turn_id:
-                    active["last"] = snap
-                elif snap != total:
-                    active["uncertain"] = True
-            elif snap != total:
-                unassigned = True
-            total = snap
-        elif kind in ENDS and active is not None:
-            if turn_id and active["turn_id"] and turn_id != active["turn_id"]:
-                continue
-            history.append(snapshot(active, "interrupted" if kind == "turn_aborted" else "recorded", obj.get("timestamp")))
-            active = None
-    unfinished = snapshot(active, "in_progress", None) if active is not None else None
-    model_usage = collections.Counter()
-    for item in history + ([unfinished] if unfinished else []):
-        if item["usage"] is not None and len(item["models"]) == 1:
-            model_usage[item["models"][0]] += item["usage"]["total_tokens"]
-    breakdown = []
-    if total is not None and sum(model_usage.values()) <= total["total_tokens"]:
-        breakdown = [{"model": name, "tokens": count} for name, count in model_usage.most_common() if count]
-        unknown = total["total_tokens"] - sum(model_usage.values())
-        if unknown:
-            breakdown.append({"model": None, "tokens": unknown})
-    return {"total": total, "turn": unfinished or (history[-1] if history else None), "history": history,
-            "model_usage": breakdown, "unassigned": unassigned}
+                return
+            if self.active is None:
+                self.unassigned |= snap != self.total
+                self.committed_total = snap
+                self.results.clear()
+            elif not turn_id or not self.active["turn_id"] or self.active["turn_id"] == turn_id:
+                self.active["last"] = snap
+            elif snap != self.total:
+                self.active["uncertain"] = True
+            self.total = snap
+            self.results.pop(False, None)
+        elif kind in ENDS and self.active is not None:
+            if turn_id and self.active["turn_id"] and turn_id != self.active["turn_id"]:
+                return
+            self.finish("interrupted" if kind == "turn_aborted" else "recorded", obj.get("timestamp"))
+
+    def result(self, settled=False):
+        if settled in self.results:
+            return self.results[settled]
+        total = self.committed_total if settled else self.total
+        unfinished = self.snapshot("in_progress") if self.active is not None and not settled else None
+        model_usage = collections.Counter()
+        for item in self.history + ([unfinished] if unfinished else []):
+            if item["usage"] is not None and len(item["models"]) == 1:
+                model_usage[item["models"][0]] += item["usage"]["total_tokens"]
+        breakdown = []
+        if total is not None and sum(model_usage.values()) <= total["total_tokens"]:
+            breakdown = [{"model": name, "tokens": count} for name, count in model_usage.most_common() if count]
+            unknown = total["total_tokens"] - sum(model_usage.values())
+            if unknown:
+                breakdown.append({"model": None, "tokens": unknown})
+        result = {"total": total, "turn": unfinished or (self.history[-1] if self.history else None),
+                  "history": self.history.copy(), "model_usage": breakdown, "unassigned": self.unassigned}
+        self.results[settled] = result
+        return result
+
+
+def parse(lines):
+    stats = ThreadUsage()
+    for line in lines:
+        obj = usage_record(line.encode("utf-8") if isinstance(line, str) else line)
+        if obj is not None:
+            stats.add(obj)
+    return stats.result()
+
+
+class RolloutReader:
+    """Keep the parser and byte position of the last complete JSONL record."""
+    def __init__(self, parser):
+        self.parser = parser
+        self.offset = 0
+        self.stamp = None
+        self.prefix = self.tail = b""
+
+    def read(self, stream, stamp):
+        if stamp == self.stamp:
+            return
+        size = stamp[-1]
+        if self.stamp is not None:
+            if stamp[:2] != self.stamp[:2] or size <= self.stamp[-1] or not self.prefix_matches(stream):
+                self.__init__(type(self.parser)())
+        stream.seek(self.offset)
+        while self.offset < size:
+            line = stream.readline(size - self.offset)
+            if not line.endswith(b"\n"):
+                break
+            self.offset += len(line)
+            obj = usage_record(line)
+            if obj is not None:
+                self.parser.add(obj)
+        stream.seek(0)
+        self.prefix = stream.read(min(self.offset, 256))
+        stream.seek(max(0, self.offset - 256))
+        self.tail = stream.read(min(self.offset, 256))
+        self.stamp = stamp
+
+    def prefix_matches(self, stream):
+        stream.seek(0)
+        if stream.read(len(self.prefix)) != self.prefix:
+            return False
+        stream.seek(self.offset - len(self.tail))
+        return stream.read(len(self.tail)) == self.tail
+
+
+def read_rollout(path, cache, parser_type):
+    with path.open("rb") as stream:
+        st = os.fstat(stream.fileno())
+        stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+        reader = cache.get(path)
+        if reader is None:
+            reader = cache[path] = RolloutReader(parser_type())
+        reader.read(stream, stamp)
+        return reader.parser
 
 
 def sessions(home):
@@ -184,7 +266,7 @@ def catalog(home, ident=None):
     return sorted(entries.values(), key=lambda x: (-x[-1], x[0]))
 
 
-def get_stats(home, thread, locale=DEFAULT_LANGUAGE):
+def get_stats(home, thread, locale=DEFAULT_LANGUAGE, settled=False):
     raw = str(thread or "").strip()
     if not raw:
         return {"sessions": [{"id": x[0], "status": x[2], "modified": datetime.fromtimestamp(x[3],timezone.utc).isoformat()}
@@ -197,16 +279,11 @@ def get_stats(home, thread, locale=DEFAULT_LANGUAGE):
         return {"error": message("missing_log", locale)}
     sid, path, status, _ = records[0]
     try:
-        st = path.stat()
-        key = (path, st.st_mtime_ns, st.st_size)
-        info = CACHE.get(key)
-        if info is None:
-            with path.open(encoding="utf-8", errors="replace") as fh:
-                info = parse(fh)
-            CACHE[key] = info
-            if len(CACHE) > 16:
-                CACHE.popitem(last=False)
-        return {"id": sid, "status": status, **info}
+        stats = read_rollout(path, CACHE, ThreadUsage)
+        CACHE.move_to_end(path)
+        if len(CACHE) > 16:
+            CACHE.popitem(last=False)
+        return {"id": sid, "status": status, **stats.result(settled and status != "Archived")}
     except OSError:
         return {"error": message("read_log_failed", locale)}
 
@@ -235,131 +312,111 @@ def read_thread_index(home):
         return {}
 
 
-def complete_lines_from_end(stream):
-    # Split each chunk once. A record can span many chunks, so join fragments
-    # only after finding the preceding newline.
-    pos = stream.seek(0, os.SEEK_END)
-    fragments = []
-    discard_suffix = True
-    while pos:
-        length = min(pos, 65536)
-        pos -= length
-        stream.seek(pos)
-        parts = stream.read(length).split(b"\n")
-        if len(parts) == 1:
-            if not discard_suffix:
-                fragments.append(parts[0])
-            continue
-        if discard_suffix:
-            # The bytes after the last newline aren't a complete record.
-            discard_suffix = False
-        else:
-            yield b"".join([parts[-1], *reversed(fragments)])
-        yield from reversed(parts[1:-1])
-        fragments = [parts[0]]
-    if not discard_suffix:
-        yield b"".join(reversed(fragments))
-
-
-def activity_record_date(obj):
+def record_datetime(obj):
     value = obj.get("timestamp")
     if isinstance(value, str):
         try:
             when = datetime.fromisoformat(value.replace("Z", "+00:00"))
             if when.tzinfo is not None:
-                return when.astimezone(timezone.utc).date()
+                return when.astimezone(timezone.utc)
         except (ValueError, OverflowError, OSError):
             pass
     return None
 
 
-def rollout_summary(path, first_day):
-    with path.open("rb") as stream:
-        st = os.fstat(stream.fileno())
-        stamp = (st.st_ino, st.st_mtime_ns, st.st_size, first_day)
-        cached = SUMMARY_CACHE.get(path)
-        if cached and cached[0] == stamp:
-            return cached[1:]
-        has_meta = False
-        try:
-            first = json.loads(stream.readline())
-            has_meta = first.get("type") == "session_meta"
-            source = first.get("payload", {}).get("source") if has_meta else None
-        except (ValueError, UnicodeError, AttributeError):
-            source = None
-        subagent = is_subagent(source)
-        total, baseline = None, None
-        activity = collections.defaultdict(collections.Counter)
-        timeline = []
-        contexts = collections.defaultdict(set)
-        if not subagent:
-            for line in complete_lines_from_end(stream):
-                if not ACTIVITY_EVENTS.search(line):
-                    continue
-                try:
-                    obj = json.loads(line)
-                except (ValueError, UnicodeError):
-                    continue
-                data = obj.get("payload") if isinstance(obj, dict) else None
-                if not isinstance(data, dict):
-                    continue
-                if obj.get("type") == "turn_context":
-                    model_context(data, contexts)
-                    continue
-                if obj.get("type") != "event_msg":
-                    continue
-                kind = data.get("type")
-                if not isinstance(kind, str):
-                    continue
-                turn_id = data.get("turn_id")
-                turn_id = turn_id if isinstance(turn_id, str) else None
-                if kind in STARTS:
-                    timeline.append(("start", turn_id))
-                    continue
-                if kind in ENDS:
-                    if baseline is not None:
-                        # Keep context from the turn that crossed the window boundary.
-                        break
-                    timeline.append(("end", turn_id))
-                    continue
-                if kind != "token_count" or baseline is not None:
-                    continue
-                snapshot = token_snapshot(obj)
-                if snapshot is None:
-                    continue
-                if total is None:
-                    total = snapshot
-                day = activity_record_date(obj)
-                tokens = snapshot["total_tokens"]
-                if day is not None and day < first_day:
-                    baseline = tokens
-                    if not timeline:
-                        break
-                    continue
-                timeline.append(("usage", (day, tokens, turn_id)))
-        if baseline is None and has_meta:
-            baseline = 0
-        active_turn = None
-        for kind, value in reversed(timeline):
-            if kind == "start":
-                active_turn = value
-                continue
-            if kind == "end":
-                if value is None or value == active_turn:
-                    active_turn = None
-                continue
-            day, tokens, turn_id = value
-            # An undated sample can advance the baseline, but cannot credit a day.
-            if day is not None and baseline is not None and tokens > baseline:
-                models = contexts.get(turn_id or active_turn, ())
-                model = next(iter(models)) if len(models) == 1 else None
-                activity[day][model] += tokens - baseline
-            baseline = tokens if baseline is None else max(baseline, tokens)
-        SUMMARY_CACHE[path] = (stamp, subagent, total, activity)
-        return subagent, total, activity
+class ActivityUsage:
+    def __init__(self):
+        self.subagent = False
+        self.total = self.committed_total = self.baseline = self.active = None
+        self.contexts = collections.defaultdict(set)
+        self.committed_at = self.latest_at = None
+        self.activity = collections.Counter()
+        self.pending = collections.Counter()
+        self.results = {}
+
+    def finish(self, when):
+        self.activity.update(self.pending)
+        self.pending.clear()
+        self.committed_total = self.total
+        self.committed_at = when or self.latest_at or self.committed_at
+        self.active = None
+
+    def add(self, obj):
+        if self.subagent:
+            return
+        data = obj.get("payload")
+        if not isinstance(data, dict):
+            return
+        record_type, kind = obj.get("type"), data.get("type")
+        if record_type == "session_meta":
+            self.subagent = is_subagent(data.get("source"))
+            if self.baseline is None:
+                self.baseline = 0
+            self.results.clear()
+            return
+        if record_type == "turn_context":
+            model_context(data, self.contexts)
+            self.results.clear()
+            return
+        if record_type != "event_msg" or not isinstance(kind, str):
+            return
+        turn_id = data.get("turn_id") if isinstance(data.get("turn_id"), str) else None
+        if kind in STARTS:
+            if self.active is not None:
+                if turn_id and self.active[0] == turn_id:
+                    return
+                self.finish(None)
+                self.results.clear()
+            self.active = (turn_id,)
+        elif kind in ENDS and self.active is not None:
+            if not turn_id or not self.active[0] or turn_id == self.active[0]:
+                self.finish(record_datetime(obj))
+                self.results.clear()
+        elif kind == "token_count":
+            snap = token_snapshot(obj)
+            if snap is None or snap == self.total:
+                return
+            self.total = snap
+            tokens = snap["total_tokens"]
+            when = record_datetime(obj)
+            if when is not None:
+                self.latest_at = when
+            day = when.date() if when is not None else None
+            if day is not None and self.baseline is not None and tokens > self.baseline:
+                active_id = self.active[0] if self.active is not None else None
+                activity = self.pending if self.active is not None else self.activity
+                activity[day, turn_id or active_id] += tokens - self.baseline
+            self.baseline = tokens if self.baseline is None else max(tokens, self.baseline)
+            if self.active is None:
+                self.committed_total = snap
+                self.committed_at = when or self.committed_at
+                self.results.clear()
+            else:
+                self.results.pop(False, None)
+
+    def result(self, first_day, settled):
+        cached = self.results.get(settled)
+        if cached is not None and cached[0] == first_day:
+            return cached[1]
+        daily = collections.defaultdict(collections.Counter)
+        for activity in (self.activity,) if settled else (self.activity, self.pending):
+            for (day, turn_id), count in activity.items():
+                if day >= first_day:
+                    names = self.contexts.get(turn_id, ())
+                    daily[day][next(iter(names)) if len(names) == 1 else None] += count
+        total = self.committed_total if settled else self.total
+        result = self.subagent, total, daily
+        self.results[settled] = first_day, result
+        return result
 
 
-def get_overview(home, today=None):
+def rollout_summary(path, first_day, settled=False):
+    stats = read_rollout(path, SUMMARY_CACHE, ActivityUsage)
+    subagent, total, activity = stats.result(first_day, settled)
+    return subagent, total, activity, stats
+
+
+def get_overview(home, today=None, settled=False):
     today = today or datetime.now(timezone.utc).date()
     week_start = today - timedelta(days=(today.weekday() + 1) % 7)
     first_day = week_start - timedelta(weeks=ACTIVITY_WEEKS - 1)
@@ -374,21 +431,30 @@ def get_overview(home, today=None):
         if is_subagent(source):
             continue
         total = None
+        active_turn = False
         if sid in logs:
             path, status, modified = logs[sid]
+            if archived is None:
+                archived = status == "Archived"
+            require_settled = settled and not archived
             try:
-                subagent, total, activity = rollout_summary(path, first_day)
+                subagent, total, activity, stats = rollout_summary(path, first_day, require_settled)
                 if subagent:
                     continue
+                active_turn = require_settled and stats.active is not None
+                if require_settled and stats.committed_at is not None:
+                    updated = stats.committed_at.timestamp()
+                elif active_turn:
+                    updated = None
                 for day, breakdown in activity.items():
                     daily[day].update(breakdown)
             except OSError:
                 pass
-            if archived is None:
-                archived = status == "Archived"
-            if not updated:
+            if not updated and not active_turn:
                 updated = modified
         tokens = total["total_tokens"] if total is not None else indexed_tokens
+        if total is None and active_turn:
+            tokens = None
         if total is None and (type(tokens) is not int or tokens <= 0):
             tokens = None
         timestamp = datetime.fromtimestamp(updated, timezone.utc).isoformat() if updated else None
@@ -410,6 +476,29 @@ def get_overview(home, today=None):
                           "models": [{"model": model, "tokens": tokens} for model, tokens in daily[day].most_common()]}
                          for day in days],
             "tokens": sum(known) if known else (None if groups["active"] or groups["archived"] else 0)}
+
+
+def panel_stats(home, args, thread_id=None):
+    locale = load_locale(home)
+    settled = args.get("settled") is True
+    mode = args.get("mode")
+    if mode == "overview":
+        data = get_overview(home, settled=settled)
+    elif mode == "theme":
+        data = {}
+    elif mode == "current":
+        data = get_stats(home, thread_id, locale, settled) if isinstance(thread_id, str) and UUID.fullmatch(thread_id) else {}
+        if "id" not in data:
+            data = {"unavailable": True}
+    else:
+        data = get_stats(home, args.get("thread"), locale, settled)
+    data = {**data, "locale": locale, "theme": load_theme(home)}
+    if settled:
+        revision = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+        if revision == args.get("revision"):
+            return {"unchanged": True}
+        data["revision"] = revision
+    return data
 
 
 def text_result(message, data=None):
@@ -530,7 +619,9 @@ TOOLS = [
     {"name": "read_token_counter", "title": "Read local Codex token statistics",
      "description": "Read only locally logged token counts, never transcript text.",
      "inputSchema": {"type": "object", "properties": {"thread": {"type": "string", "maxLength": 2048},
-                                                       "mode": {"enum": ["current", "overview", "theme"]}},
+                                                       "mode": {"enum": ["current", "overview", "theme"]},
+                                                       "settled": {"type": "boolean"},
+                                                       "revision": {"type": "string", "maxLength": 64}},
                      "additionalProperties": False},
      "annotations": READ_ONLY, "_meta": APP_ONLY},
     {"name": "settings.read", "description": "Read local appearance and interface language preferences.",
@@ -616,21 +707,8 @@ def dispatch(method, p, home):
                 changes.update(base=base, colors=checked)
             return text_result("Theme saved.", {"theme": save_theme(home, changes)})
         if name == "read_token_counter":
-            args = p.get("arguments") or {}
-            locale = load_locale(home)
-            if args.get("mode") == "overview":
-                data = get_overview(home)
-            elif args.get("mode") == "theme":
-                data = {}
-            elif args.get("mode") == "current":
-                meta = p.get("_meta") or {}
-                thread = meta.get("threadId")
-                data = get_stats(home, thread, locale) if isinstance(thread, str) and UUID.fullmatch(thread) else {}
-                if "id" not in data:
-                    data = {"unavailable": True}
-            else:
-                data = get_stats(home, args.get("thread"), locale)
-            return text_result("Local data is displayed in the panel.", {**data, "locale": locale, "theme": load_theme(home)})
+            data = panel_stats(home, p.get("arguments") or {}, (p.get("_meta") or {}).get("threadId"))
+            return text_result("Local data is displayed in the panel.", data)
     raise KeyError(method)
 
 
@@ -671,10 +749,9 @@ def serve_web(home):
                 mime = "text/html; charset=utf-8"
             elif route.path == "/stats" and self.headers.get("X-Token-Counter") == "local":
                 query = parse_qs(route.query)
-                locale = load_locale(home)
-                mode = query.get("mode", [""])[0]
-                result = {} if mode == "theme" else get_overview(home) if mode == "overview" else get_stats(home, query.get("thread", [""])[0], locale)
-                data = json.dumps({**result, "locale": locale, "theme": load_theme(home)}).encode()
+                args = {key: values[0] for key, values in query.items()}
+                args["settled"] = args.get("settled") == "true"
+                data = json.dumps(panel_stats(home, args)).encode()
                 mime = "application/json; charset=utf-8"
             else:
                 self.send_error(404)

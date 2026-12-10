@@ -1,5 +1,4 @@
 import base64
-import io
 import json
 import os
 import re
@@ -8,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -34,13 +34,83 @@ FIXTURE = [META, START, snap(200,20,50,7), snap(800,40,500,13), snap(800,40,500,
 
 
 class CounterTest(unittest.TestCase):
-    def test_reverse_reader_joins_long_records_and_skips_partial_tail(self):
-        records = [b"", b"a" * 65535, b"", b"b" * 370000, b"last"]
-        prefix = b"\n".join(records) + b"\n"
-        for suffix in (b"", b"unfinished", b"c" * 250000):
-            file = io.BytesIO(prefix + suffix)
-            self.assertEqual(list(server.complete_lines_from_end(file)), records[::-1])
-        self.assertEqual(list(server.complete_lines_from_end(io.BytesIO(b"x" * 150000))), [])
+    def test_readers_only_parse_new_complete_records_and_handle_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "usage.jsonl"
+            byte_prefix = "".join(FIXTURE).encode()
+            large_record = rec("agent_message", message="界" * 150000).encode()
+            new_snapshot = snap(1500, 120, 1100, 45).encode()
+            path.write_bytes(byte_prefix + large_record)
+            for parser_type in (server.ThreadUsage, server.ActivityUsage):
+                with self.subTest(parser=parser_type.__name__):
+                    cache = {}
+                    path.write_bytes(byte_prefix + large_record)
+                    reader = server.read_rollout(path, cache, parser_type)
+                    self.assertEqual(reader.total["total_tokens"], 1490)
+                    with path.open("ab") as stream:
+                        stream.write(START.encode() + new_snapshot[:-2])
+                    server.read_rollout(path, cache, parser_type)
+                    self.assertEqual(reader.total["total_tokens"], 1490)
+                    with path.open("ab") as stream:
+                        stream.write(new_snapshot[-2:] + END.encode())
+                    with patch.object(server, "usage_record", wraps=server.usage_record) as decode:
+                        self.assertIs(server.read_rollout(path, cache, parser_type), reader)
+                        self.assertEqual([call.args[0] for call in decode.call_args_list],
+                                         [new_snapshot, END.encode()])
+                        self.assertEqual(reader.total["total_tokens"], 1620)
+                        decode.reset_mock()
+                        server.read_rollout(path, cache, parser_type)
+                        decode.assert_not_called()
+                    path.write_bytes(b"{}\n" + snap(8, 1).encode())
+                    clean = server.read_rollout(path, cache, parser_type)
+                    self.assertIsNot(clean, reader)
+                    self.assertEqual(clean.total["total_tokens"], 9)
+                    replacement = path.with_suffix(".other")
+                    replacement.write_bytes(byte_prefix)
+                    replacement.replace(path)
+                    self.assertEqual(server.read_rollout(path, cache, parser_type).total["total_tokens"], 1490)
+
+    def test_panel_updates_after_matching_end_and_preserves_activity_dates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            root = home / "sessions"
+            root.mkdir()
+            path = root / f"rollout-{SID}.jsonl"
+            path.write_text(META + START)
+            readers = ({"thread": SID}, {"mode": "overview"})
+            previous = [server.panel_stats(home, {**args, "settled": True}) for args in readers]
+            item = json.loads(snap(100, 20))
+            today = date.today()
+            item["timestamp"] = f"{today}T07:00:00Z"
+            with path.open("a") as stream:
+                stream.write(json.dumps(item) + "\n" + rec("task_complete", turn_id="other"))
+            live = server.panel_stats(home, {"thread": SID})
+            self.assertEqual(live["turn"]["status"], "in_progress")
+            self.assertEqual(live["total"]["total_tokens"], 120)
+            for args, old in zip(readers, previous):
+                refreshed = server.panel_stats(home, {**args, "settled": True, "revision": old["revision"]})
+                self.assertEqual(refreshed, {"unchanged": True})
+            with path.open("a") as stream:
+                stream.write(rec("turn_aborted", turn_id="a") + rec("task_started", turn_id="b") + snap(180, 32))
+            for args, old in zip(readers, previous):
+                refreshed = server.panel_stats(home, {**args, "settled": True, "revision": old["revision"]})
+                if args.get("mode") == "overview":
+                    self.assertEqual(refreshed["tokens"], 120)
+                    self.assertEqual(next(row["tokens"] for row in refreshed["activity"]
+                                          if row["date"] == today.isoformat()), 120)
+                else:
+                    self.assertEqual(refreshed["total"]["total_tokens"], 120)
+                    self.assertEqual(refreshed["turn"]["status"], "interrupted")
+                self.assertNotEqual(refreshed["revision"], old["revision"])
+
+    def test_archived_log_without_end_retains_recorded_usage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            root = home / "archived_sessions"
+            root.mkdir()
+            (root / f"rollout-{SID}.jsonl").write_text(META + START + snap(100, 20))
+            self.assertEqual(server.get_overview(home, settled=True)["archived"]["tokens"], 120)
+            self.assertEqual(server.get_stats(home, SID, settled=True)["total"]["total_tokens"], 120)
 
     def test_daily_activity_uses_snapshot_deltas_and_archive_deduplication(self):
         def at(day, count):
